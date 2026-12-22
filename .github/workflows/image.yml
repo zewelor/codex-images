@@ -1,0 +1,195 @@
+name: Build Codex images
+
+on:
+  push:
+    branches: [main, 'renovate/**']
+  schedule:
+    - cron: '0 0 * * 0'
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      use_cache:
+        description: Use Docker cache
+        default: true
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: codex-image-${{ github.ref }}
+  queue: max
+  cancel-in-progress: false
+
+jobs:
+  lint:
+    name: Lint Dockerfile
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      main: ${{ steps.ref.outputs.main }}
+    steps:
+      - name: Check exact publication ref
+        id: ref
+        shell: bash
+        run: |
+          if [[ "$GITHUB_REF" == refs/heads/main ]]; then
+            echo "main=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: hadolint/hadolint-action@06be81baf89a55ffd0e24b8f04a4185738dd3387 # v3.5.0
+        with:
+          dockerfile: Dockerfile
+          ignore: DL3018
+      - uses: immanuwell/dockerfile-roast@08a71c7dfff654840e1abfac46cd7ef47415f179 # 1.9.0
+        with:
+          files: Dockerfile
+
+  verify:
+    needs: lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      matrix: &variants
+        variant: [lean, full, rea]
+    env:
+      VARIANT: ${{ matrix.variant }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4
+        with:
+          cache-image: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+      - name: Build local test image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        with:
+          context: .
+          pull: true
+          load: true
+          tags: codex:test
+          build-args: VARIANT=${{ matrix.variant }}
+          cache-from: &cache_from ${{ (github.event_name != 'workflow_dispatch' || inputs.use_cache) && format('type=gha,scope=codex-{0}', matrix.variant) || '' }}
+          cache-to: &cache_to type=gha,mode=max,scope=codex-${{ matrix.variant }}
+      - name: Run smoke test
+        run: ./smoke-test.sh codex:test
+      - name: Verify multi-platform build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        with:
+          context: .
+          pull: true
+          build-args: VARIANT=${{ matrix.variant }}
+          platforms: linux/amd64,linux/arm64
+          provenance: false
+          outputs: type=image,push=false,oci-mediatypes=true,rewrite-timestamp=true
+          cache-from: *cache_from
+          cache-to: *cache_to
+
+  publish:
+    needs: [lint, verify]
+    if: >-
+      needs.lint.outputs.main == 'true' &&
+      ((github.event_name == 'push' && !github.event.deleted) ||
+       github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    strategy:
+      max-parallel: 1
+      fail-fast: false
+      matrix: *variants
+    env:
+      TAG_SUFFIX: ${{ matrix.variant != 'lean' && format('-{0}', matrix.variant) || '' }}
+    permissions:
+      contents: read
+      packages: write
+      attestations: write
+      id-token: write
+    steps:
+      - name: checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Read Codex version
+        id: get_version
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=$(grep '^ARG CODEX_VERSION=' Dockerfile | cut -d= -f2)
+          test -n "$version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Docker meta
+        id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6
+        with:
+          images: ghcr.io/${{ github.repository_owner }}/codex
+          tags: |
+            type=sha,format=long,prefix=
+            type=raw,value=${{ steps.get_version.outputs.version }}
+          flavor: |
+            latest=true
+            suffix=${{ env.TAG_SUFFIX }},onlatest=true
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4
+        with:
+          # Disable binfmt cache for parallel full rebuilds to avoid cache-key races.
+          cache-image: false
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+      - name: Login to GitHub Container Registry
+        uses: nick-fields/retry@ad984534de44a9489a53aefd81eb77f87c70dc60 # v4
+        env:
+          GHCR_USERNAME: ${{ github.repository_owner }}
+          GHCR_TOKEN: ${{ github.token }}
+        with:
+          timeout_seconds: 30
+          max_attempts: 3
+          command: |
+            printf '%s\n' "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USERNAME" --password-stdin
+      - name: Check current main for publication
+        id: main-tip
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_REF" != refs/heads/main ]]; then
+            echo "::notice::Skipping publication for $GITHUB_REF because it is outside refs/heads/main."
+            exit 0
+          fi
+          main_sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
+          if [[ "$GITHUB_SHA" == "$main_sha" ]]; then
+            echo "current=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::error::Commit ${GITHUB_SHA} is behind refs/heads/main (${main_sha}); start a manual workflow_dispatch run on main (or wait for the weekly rebuild) to recover publication."
+            exit 1
+          fi
+      - name: Build and push
+        if: ${{ steps.main-tip.outputs.current == 'true' }}
+        id: docker_build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        with:
+          pull: true
+          # Provenance is published separately via actions/attest-build-provenance below.
+          provenance: false
+          outputs: type=image,push=true,oci-mediatypes=true,rewrite-timestamp=true
+          context: ./
+          build-args: VARIANT=${{ matrix.variant }}
+          cache-from: *cache_from
+          cache-to: *cache_to
+          platforms: linux/amd64,linux/arm64
+          # Keep the source link and version in the image. Revision stays in the SHA tag and provenance.
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.version=${{ steps.get_version.outputs.version }}
+          tags: ${{ steps.meta.outputs.tags }}
+      - name: Generate build attestation
+        if: ${{ steps.main-tip.outputs.current == 'true' }}
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4
+        with:
+          subject-name: ghcr.io/${{ github.repository_owner }}/codex
+          subject-digest: ${{ steps.docker_build.outputs.digest }}
+          push-to-registry: true

@@ -1,19 +1,22 @@
 # Codex with SSH and Remote Control
 
-Both variants include native Codex, Herdr Core, Git, Python with pip
-and venv, uv/uvx, Node.js with npm/npx, jq, unzip, curl and OpenSSH client.
+All three variants include native Codex, Herdr Core, Git, GitHub CLI, Python with pip
+and venv, uv/uvx, Node.js 26 with npm/npx, jq, unzip, curl and OpenSSH client.
 They run as `codex` (UID/GID `1000:1000`) with Bash and key-only Dropbear SSH
 on port `2222`.
 
 | GHCR tag | Base | Purpose |
 | --- | --- | --- |
 | `latest` | Python slim on Debian | Everyday work with prebuilt dependencies |
-| `latest-full` | [Docker Sandbox Shell](https://hub.docker.com/r/sbx/shell-image) on Ubuntu | C/C++ builds, Make, pkg-config, Go, JDK, GitHub CLI, Docker CLI, Compose and Buildx |
+| `latest-full` | Same Debian base and tools as `latest` | C/C++ builds, Make, pkg-config, Go, JDK 25, Docker CLI, Compose and Buildx |
+| `latest-rea` | `latest-full` | REA, headless Ghidra, JADX, Binwalk, esptool, hex viewers, ARM and RISC-V binutils |
 
-The full variant uses the base image's own Python, Node.js and uv versions.
-It replaces the upstream sudo user with the unprivileged Codex account.
+The full build extends the lean stage with development packages, Go from the
+official Go image, and the Docker client and plugins from the Docker CLI image.
+All variants use the GitHub CLI release archive for the target architecture.
+The build verifies its SHA-256 against the release checksums.
 Docker CLI needs a separate daemon. The image provides no daemon or socket.
-Both variants clear APT lists after installation. Removing files inherited from
+All variants clear APT lists after installation. Removing files inherited from
 a base layer does not reduce the bytes downloaded for that layer.
 
 Tool versions and base image tags are defined in the [Dockerfile](Dockerfile).
@@ -24,16 +27,53 @@ wrapper forwards shutdown signals and drains logs before returning the server st
 
 ## Automatic updates
 
-[Renovate](../.github/renovate.json) groups all dependencies declared in this image's
-[Dockerfile](Dockerfile) into one update branch, including Codex, Herdr Core and base
-images. Renovate opens branches on the 1st–2nd and 15th–16th of each month in
+[Renovate](.github/renovate.json) groups all dependencies declared in this image's
+[Dockerfile](Dockerfile) into one update branch, including Codex, Herdr Core, GitHub CLI,
+REA, Ghidra, JADX and base images. Renovate opens branches on the 1st–2nd and 15th–16th of each month in
 Europe/Lisbon. Existing branches can be updated and automerged outside those
 windows once checks pass. The repository's seven-day release-age delay applies.
 
-Codex remains part of the [shared weekly rebuild](../.github/workflows/image.yml).
-Source changes, shared workflow changes and manual builds continue to run immediately;
-the Renovate schedule does not delay operator fixes. Each build uses the pinned tool
-versions from the Dockerfile rather than fetching the latest tool releases at startup.
+The [image workflow](.github/workflows/image.yml) verifies all three variants
+on pull requests and Renovate pushes. Pushes to `main`, weekly rebuilds and
+manual runs on `main` publish to `ghcr.io/zewelor/codex` after all checks pass.
+Manual runs on other branches only verify the images.
+
+## Firmware and Android analysis
+
+Build `codex:latest-rea` with `just rea` for offline analysis. Supply the input
+files separately. The image contains no firmware, analysis projects or credentials.
+Run these commands from a writable project directory.
+
+```bash
+rea --version
+rea inspect-artifact "$PWD/firmware.bin" --json
+rea doctor --provider ghidra --target "$PWD/firmware.elf" --json
+jadx --version
+```
+
+The image can inspect a read-only input with networking disabled.
+
+```bash
+docker run --rm --network none --cap-drop ALL \
+  --mount "type=bind,src=$PWD/firmware.bin,dst=/tmp/firmware.bin,readonly" \
+  codex:latest-rea rea inspect-artifact /tmp/firmware.bin --json
+```
+
+The image includes `7z`, `xxd`, `hexdump`, `hexyl`, `hexedit` and `vbindiff`.
+Use `rea-python` for pyelftools, Construct, Kaitai Struct runtime, Capstone,
+Scapy and Bleak. This leaves the default Python environment available for
+projects. Installing Bleak does not grant access to a Bluetooth adapter.
+TShark is omitted. Analyze saved captures separately if needed.
+
+The ELF example assumes a separate ELF file with a known memory map.
+Ghidra is installed under `/opt/ghidra`. The ARM64 build compiles the native
+decompiler from the same Ghidra release using the build host's toolchain.
+The AMD64 build uses the bundled Linux decompiler. Ghidra and JADX archives
+are checked against the SHA-256 digests in their GitHub releases.
+
+Renovate reads the Dockerfile annotations for GitHub releases, Python packages and the
+`rea-agents` npm package. Debian packages, including the selected JDK major
+and cross-binutils, follow APT when their installation layers rebuild.
 
 ## Package decisions
 
@@ -48,9 +88,9 @@ versions from the Dockerfile rather than fetching the latest tool releases at st
   Codex discovers them through the package layout. The bundled zsh serves internal
   execution; SSH login uses Bash already provided by the base image.
 - `codex-code-mode-host` embeds V8; it needs no separate JavaScript installation.
-- In the default variant, copy the Node binary and npm from the official Node slim image; expose npm
+- In all variants, copy the Node binary and npm from the official Node slim image; expose npm
   and npx in `PATH` for JavaScript projects and local MCP servers launched by npx.
-  Node development headers and Yarn are omitted from this variant.
+  Node development headers and Yarn are omitted from all variants.
 - Python is available as both `python` and `python3`. Create project environments
   with `python -m venv .venv` and install dependencies with `.venv/bin/pip`.
 - `HERDR_CORE_VERSION` tracks upstream GitHub tags through Renovate. The build
@@ -158,14 +198,16 @@ and select a remote project folder. See [desktop SSH setup](https://learn.chatgp
 ## Build and test
 
 ```bash
-cd codex && just
+just
 ./smoke-test.sh codex
 just full
 VARIANT=full ./smoke-test.sh codex:latest-full
+just rea
+VARIANT=rea ./smoke-test.sh codex:latest-rea
 ```
 
 Smoke requires Docker, `ssh-keygen` and Python 3 on the test host. It checks SSH
-access restrictions, the Bash login shell, Python/pip/venv, curl and Node/npm/npx over
+access restrictions, the Bash login shell, Python/pip/venv, GitHub CLI, curl and Node/npm/npx over
 SSH, app-server command execution and
 `codex-code-mode-host --help` over SSH. It also checks home/state/host-key
 persistence across replacement, filtered TCP probes, startup errors and shutdown
@@ -176,7 +218,9 @@ verifies that a terminal stays available after reconnecting over SSH. Test
 resources are cleaned up.
 
 `CODEX_VERSION` in the Dockerfile owns the version. CI lints the Dockerfile once
-and runs smoke tests for both variants. Both must pass before CI publishes
-amd64/arm64 images with build provenance. The default image gets
+and runs smoke tests for all three variants. The REA test assembles a small
+RV32 function and checks its decompilation over SSH without network access.
+CI also verifies builds for amd64 and arm64. The default image gets
 `latest`, `<version>` and `<sha>`. The development image gets `latest-full`,
-`<version>-full` and `<sha>-full`. Weekly rebuilds refresh OS packages.
+`<version>-full` and `<sha>-full`. The analysis image gets
+`latest-rea`, `<version>-rea` and `<sha>-rea`.

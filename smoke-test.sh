@@ -71,6 +71,24 @@ start_server
 # shellcheck disable=SC2016
 ssh_command 'test "$(stat -c %u:%a ~/.ssh)" = 0:755'
 echo 'PASS: SSH authenticates with a root-owned 0755 .ssh directory'
+if [[ "${VARIANT:-lean}" == rea ]]; then
+    # Compile a synthetic RV32 function and exercise the native decompiler offline.
+    # shellcheck disable=SC2016
+    ssh_command 'set -eu
+        rea --version
+        jadx --version
+        binwalk --help >/dev/null
+        rea-python -c "import bleak, capstone, construct, elftools, kaitaistruct, scapy"
+        for tool in 7z esptool hexdump hexedit hexyl vbindiff; do command -v "$tool"; done
+        arm-none-eabi-objdump --version
+        cd /tmp
+        printf "%s\n" ".globl _start" ".type _start,@function" "_start:" "addi a0,a0,7" "ret" |
+            riscv64-linux-gnu-as -march=rv32imc -mabi=ilp32 -o probe.o
+        riscv64-linux-gnu-ld -m elf32lriscv -Ttext=0x42000020 probe.o -o probe.elf
+        rea decompile /tmp/probe.elf 0x42000020 --provider ghidra --json > result.json
+        jq -er .normalized_result result.json | grep -F "+ 7;"'
+fi
+
 # Test credential inheritance through real SSH; the token is synthetic and stays out of output.
 # shellcheck disable=SC2016
 ssh_command 'test "$MCP_AUTH_TOKEN" = synthetic-mcp-token'
@@ -81,12 +99,12 @@ docker exec "$container" /bin/bash -c 'for attempt in 1 2 3; do exec 3<>/dev/tcp
 ssh_command 'set -eu; test -n "${BASH_VERSION:-}"; test "$SHELL" = /bin/bash; bash --version'
 # Expand these expressions inside the remote shell.
 # shellcheck disable=SC2016
-ssh_command 'set -eu; test "$(id -u)" = 1000; codex --version; git --version; python --version; python3 --version; python -m pip --version; curl --version; node --version; npm --version; npx --version'
+ssh_command 'set -eu; test "$(id -u)" = 1000; codex --version; git --version; gh --version; python --version; python3 --version; python -m pip --version; curl --version; node --version; npm --version; npx --version'
 ssh_command 'if command -v kubectl; then echo "Unexpected kubectl in Codex image" >&2; exit 1; fi'
 ssh_command 'set -eu; jq --version; unzip -v; uv --version; uvx --version; uvx --from example --help >/dev/null'
-if [[ "${VARIANT:-lean}" == full ]]; then
+if [[ "${VARIANT:-lean}" == full || "${VARIANT:-lean}" == rea ]]; then
     # shellcheck disable=SC2016
-    ssh_command 'set -eu; gcc --version; g++ --version; make --version; pkg-config --version; go version; javac -version; docker --version; docker compose version; docker buildx version; gh --version; test "$(id -G)" = 1000'
+    ssh_command 'set -eu; gcc --version; g++ --version; make --version; pkg-config --version; go version; javac -version; docker --version; docker compose version; docker buildx version; test "$(id -G)" = 1000'
 else
     ssh_command 'if command -v gcc; then echo "Unexpected compiler in lean image" >&2; exit 1; fi'
 fi

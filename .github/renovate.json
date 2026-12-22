@@ -1,0 +1,47 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "workarounds:nodeDockerVersioning",
+    "github>zewelor/renovate-config//presets/annotations",
+    "github>zewelor/renovate-config//presets/github-actions"
+  ],
+  "enabledManagers": [
+    "github-actions",
+    "dockerfile",
+    "custom.regex"
+  ],
+  "dependencyDashboard": {
+    "enabled": true
+  },
+  "timezone": "Europe/Lisbon",
+  "minimumReleaseAge": "7 days",
+  "packageRules": [
+    {
+      "matchManagers": [
+        "github-actions",
+        "dockerfile",
+        "custom.regex"
+      ],
+      "automerge": true,
+      "automergeType": "branch",
+      "platformAutomerge": false
+    },
+    {
+      "description": "Batch all Codex image dependency updates on the 1st–2nd and 15th–16th of each month",
+      "matchFileNames": [
+        "Dockerfile"
+      ],
+      "groupName": "codex image dependencies",
+      "separateMajorMinor": false,
+      "schedule": [
+        "* * 1-2,15-16 * *"
+      ]
+    },
+    {
+      "matchPackageNames": [
+        "immanuwell/dockerfile-roast"
+      ],
+      "minimumReleaseAgeBehaviour": "timestamp-optional"
+    }
+  ]
+}
