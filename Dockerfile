@@ -16,7 +16,7 @@ RUN apt-get update \
 FROM download AS codex-download
 ARG TARGETARCH
 # renovate: datasource=github-releases depName=openai/codex extractVersion=^rust-v(?<version>\d+\.\d+\.\d+)$
-ARG CODEX_VERSION=0.175.0
+ARG CODEX_VERSION=0.180.0
 RUN set -eu; \
     case "$TARGETARCH" in \
         amd64) target=x86_64-unknown-linux-musl ;; \
