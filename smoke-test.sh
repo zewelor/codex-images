@@ -27,6 +27,7 @@ python3 "$(dirname "$0")/entrypoint-test.py" "$test_dir/entrypoint.sh"
 docker run --rm --network none "$image_tag" codex --version
 docker run --rm --network none "$image_tag" codex remote-control --no-daemon --help >/dev/null
 docker run --rm --network none "$image_tag" hc --version
+docker run --rm --network none "$image_tag" /usr/bin/time -f %e just --version
 
 ssh-keygen -q -t ed25519 -N '' -f "$test_dir/client"
 ssh-keygen -q -t ed25519 -N '' -f "$test_dir/untrusted"

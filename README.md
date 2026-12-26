@@ -1,7 +1,8 @@
 # Codex with SSH and Remote Control
 
 All three variants include native Codex, Herdr Core, Git, GitHub CLI, Python with pip
-and venv, uv/uvx, Node.js 26 with npm/npx, jq, unzip, curl and OpenSSH client.
+and venv, uv/uvx, Node.js 26 with npm/npx, jq, unzip, curl, OpenSSH client,
+`just` and GNU `time` (`/usr/bin/time`).
 They run as `codex` (UID/GID `1000:1000`) with Bash and key-only Dropbear SSH
 on port `2222`.
 
