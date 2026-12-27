@@ -27,6 +27,22 @@ python3 "$(dirname "$0")/entrypoint-test.py" "$test_dir/entrypoint.sh"
 docker run --rm --network none "$image_tag" codex --version
 docker run --rm --network none "$image_tag" codex remote-control --no-daemon --help >/dev/null
 docker run --rm --network none "$image_tag" hc --version
+if [[ "${VARIANT:-lean}" == rea ]]; then
+    # OpenShell exec drops image ENV. Herdr starts implicitly on the first client request.
+    docker run --rm -i --network none "$image_tag" bash -eu <<'BASH'
+vars=(GHIDRA_INSTALL_DIR GHIDRA_HEADLESS REA_GHIDRA_STARTUP_TIMEOUT_MS)
+printenv "${vars[@]}" > /tmp/expected
+unset "${vars[@]}"
+check_terminal() {
+    hc run -- bash -o pipefail -c 'printenv "$@" | diff -u /tmp/expected -' bash "${vars[@]}"
+}
+hc ls --json >/dev/null
+check_terminal
+hc server stop
+check_terminal
+BASH
+    echo 'PASS: Herdr restores REA image defaults on implicit start and after stop'
+fi
 docker run --rm --network none "$image_tag" /usr/bin/time -f %e just --version
 
 ssh-keygen -q -t ed25519 -N '' -f "$test_dir/client"

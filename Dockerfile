@@ -208,6 +208,14 @@ COPY --from=rea-cli /opt/rea /opt/rea
 ENV GHIDRA_INSTALL_DIR=/opt/ghidra \
     GHIDRA_HEADLESS=/opt/ghidra/support/analyzeHeadless \
     REA_GHIDRA_STARTUP_TIMEOUT_MS=300000
+# Herdr's implicit startup reads a login profile after OpenShell clears image ENV.
+# Leave the parameter expansions for login time. Only embed these fixed paths and timeout.
+# hadolint ignore=SC2016
+RUN set -eu; \
+    for name in GHIDRA_INSTALL_DIR GHIDRA_HEADLESS REA_GHIDRA_STARTUP_TIMEOUT_MS; do \
+        value="$(printenv "$name")"; \
+        printf 'export %s="${%s:-%s}"\n' "$name" "$name" "$value"; \
+    done > /etc/profile.d/rea.sh
 RUN ln -s /opt/rea/node_modules/.bin/rea /usr/local/bin/rea \
     && ln -s /opt/jadx/bin/jadx /usr/local/bin/jadx \
     && ln -s /opt/ghidra/support/analyzeHeadless /usr/local/bin/analyzeHeadless

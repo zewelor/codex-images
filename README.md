@@ -72,6 +72,13 @@ decompiler from the same Ghidra release using the build host's toolchain.
 The AMD64 build uses the bundled Linux decompiler. Ghidra and JADX archives
 are checked against the SHA-256 digests in their GitHub releases.
 
+The REA image also supplies `GHIDRA_INSTALL_DIR`, `GHIDRA_HEADLESS` and
+`REA_GHIDRA_STARTUP_TIMEOUT_MS` through `/etc/profile.d/rea.sh`. Herdr Core
+reads the login profile on implicit startup, so new terminals get the image
+defaults even when OpenShell clears the environment. The profile preserves
+nonempty overrides. Direct `openshell sandbox exec --no-login-shell` commands
+skip the profile. Use a login shell or supply the variables with `--env`.
+
 Renovate reads the Dockerfile annotations for GitHub releases, Python packages and the
 `rea-agents` npm package. Debian packages, including the selected JDK major
 and cross-binutils, follow APT when their installation layers rebuild.
@@ -219,8 +226,10 @@ verifies that a terminal stays available after reconnecting over SSH. Test
 resources are cleaned up.
 
 `CODEX_VERSION` in the Dockerfile owns the version. CI lints the Dockerfile once
-and runs smoke tests for all three variants. The REA test assembles a small
-RV32 function and checks its decompilation over SSH without network access.
+and runs smoke tests for all three variants. The REA test checks that Herdr
+terminals recover the Ghidra defaults on first use and after the core stops.
+It also assembles a small RV32 function and checks its decompilation over SSH
+without network access.
 CI also verifies builds for amd64 and arm64. The default image gets
 `latest`, `<version>` and `<sha>`. The development image gets `latest-full`,
 `<version>-full` and `<sha>-full`. The analysis image gets
