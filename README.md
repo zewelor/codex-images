@@ -2,7 +2,7 @@
 
 All three variants include native Codex, Herdr Core, Git, GitHub CLI, Python with pip
 and venv, uv/uvx, Node.js 26 with npm/npx, jq, unzip, curl, OpenSSH client,
-`just` and GNU `time` (`/usr/bin/time`).
+Bubblewrap (`bwrap`), `just` and GNU `time` (`/usr/bin/time`).
 They run as `codex` (UID/GID `1000:1000`) with Bash and key-only Dropbear SSH
 on port `2222`.
 
@@ -129,9 +129,9 @@ and cross-binutils, follow APT when their installation layers rebuild.
   not forward laptop audio devices. Restore it only for a concrete use case.
 - Symlink `codex`, `codex-code-mode-host` and upstream `rg` into `/usr/local/bin`
   for shell `PATH` access. Do not install a second ripgrep from Debian.
-- Keep `codex-resources/bwrap` and `codex-resources/zsh/bin/zsh` in place.
-  Codex discovers them through the package layout. The bundled zsh serves internal
-  execution; SSH login uses Bash already provided by the base image.
+- Install Debian's `bubblewrap` so Codex finds `/usr/bin/bwrap` on `PATH`.
+  Keep `codex-resources/bwrap` as a fallback and `codex-resources/zsh/bin/zsh`
+  for internal execution. SSH login uses Bash from the base image.
 - `codex-code-mode-host` embeds V8; it needs no separate JavaScript installation.
 - In all variants, copy the Node binary and npm from the official Node slim image; expose npm
   and npx in `PATH` for JavaScript projects and local MCP servers launched by npx.
@@ -215,8 +215,8 @@ When the container runtime supplies isolation, set `~/.codex/config.toml`:
 sandbox_mode = "danger-full-access"
 ```
 
-Codex does not disable its sandbox automatically. Bundled Bubblewrap requires
-compatible kernel/namespace permissions. The desktop session's permissions must
+Codex does not disable its sandbox automatically. Both versions of Bubblewrap
+require permission to create user namespaces. The desktop session's permissions must
 also allow this mode. `approval_policy` defaults to `on-request`.
 See [isolation guidance](https://learn.chatgpt.com/docs/agent-approvals-security).
 
