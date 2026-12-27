@@ -30,18 +30,19 @@ docker run --rm --network none "$image_tag" hc --version
 if [[ "${VARIANT:-lean}" == rea ]]; then
     # OpenShell exec drops image ENV. Herdr starts implicitly on the first client request.
     docker run --rm -i --network none "$image_tag" bash -eu <<'BASH'
-vars=(GHIDRA_INSTALL_DIR GHIDRA_HEADLESS REA_GHIDRA_STARTUP_TIMEOUT_MS)
+vars=(GHIDRA_INSTALL_DIR REA_JADX_MCP_JAR)
 printenv "${vars[@]}" > /tmp/expected
 unset "${vars[@]}"
 check_terminal() {
     hc run -- bash -o pipefail -c 'printenv "$@" | diff -u /tmp/expected -' bash "${vars[@]}"
+    hc run -- rea doctor --provider ghidra --provider jadx --json --filter-output healthy,scope_checks
 }
 hc ls --json >/dev/null
 check_terminal
 hc server stop
 check_terminal
 BASH
-    echo 'PASS: Herdr restores REA image defaults on implicit start and after stop'
+    echo 'PASS: REA detects Ghidra and JADX on implicit Herdr start and after stop'
 fi
 docker run --rm --network none "$image_tag" /usr/bin/time -f %e just --version
 
@@ -93,7 +94,6 @@ if [[ "${VARIANT:-lean}" == rea ]]; then
     # shellcheck disable=SC2016
     ssh_command 'set -eu
         rea --version
-        jadx --version
         binwalk --help >/dev/null
         rea-python -c "import bleak, capstone, construct, elftools, kaitaistruct, scapy"
         for tool in 7z esptool hexdump hexedit hexyl vbindiff; do command -v "$tool"; done
@@ -103,7 +103,15 @@ if [[ "${VARIANT:-lean}" == rea ]]; then
             riscv64-linux-gnu-as -march=rv32imc -mabi=ilp32 -o probe.o
         riscv64-linux-gnu-ld -m elf32lriscv -Ttext=0x42000020 probe.o -o probe.elf
         rea decompile /tmp/probe.elf 0x42000020 --provider ghidra --json > result.json
-        jq -er .normalized_result result.json | grep -F "+ 7;"'
+        jq -er .normalized_result result.json | grep -F "+ 7;"
+
+        # Use the D8 compiler bundled in the bridge to make a minimal APK offline.
+        echo "package test; public class Probe { public static int plusSeven(int x) { return x + 7; } }" > Probe.java
+        javac --release 17 -d . Probe.java
+        java -cp "$REA_JADX_MCP_JAR" com.android.tools.r8.D8 test/Probe.class
+        jar --create --file probe.apk --no-manifest classes.dex
+        rea inspect-android-method /tmp/probe.apk test.Probe plusSeven --json > method.json
+        jq -er .normalized_result.source.text method.json | grep -F "+ 7;"'
 fi
 
 # Test credential inheritance through real SSH; the token is synthetic and stays out of output.
@@ -157,7 +165,7 @@ ssh_command 'set -eu; printf persisted > ~/project.txt; printf persisted > ~/.co
 ssh_command "printf '%s\n' 'sandbox_mode = \"danger-full-access\"' 'approval_policy = \"on-request\"' > ~/.codex/config.toml"
 host_key="$(docker exec "$container" sha256sum /etc/dropbear/dropbear_ed25519_host_key)"
 
-python3 - "$container" <<'PY'
+python3 - "$container" "${VARIANT:-lean}" <<'PY'
 import json
 import queue
 import subprocess
@@ -208,6 +216,14 @@ with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, te
         assert response["result"]["exitCode"] == 0, response
         assert response["result"]["stdout"] == "command-ok", response
         print("PASS: app-server command execution using operator sandbox configuration")
+        if sys.argv[2] == "rea":
+            skills = request(3, "skills/list", {"cwds": ["/home/codex"]})["result"]["data"][0]
+            assert any(s["enabled"] and s["name"].split(":")[-1] == "reverse-engineer-anything"
+                       for s in skills["skills"]), ("REA skill unavailable", skills["errors"])
+            servers = request(4, "mcpServerStatus/list", {})["result"]["data"]
+            assert any(s["name"] == "rea" and "discover_tools" in s["tools"]
+                       for s in servers), "REA MCP tools unavailable"
+            print("PASS: Codex sees the REA skill and on-demand MCP tools with a fresh home")
     finally:
         client.stdin.close()
         client.terminate()

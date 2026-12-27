@@ -4,6 +4,7 @@ ARG VARIANT=lean
 
 FROM node:26-trixie-slim AS node
 FROM ghcr.io/astral-sh/uv:0.14.0 AS uv
+FROM docker:29-cli AS docker-cli
 
 FROM --platform=$BUILDPLATFORM debian:13-slim AS download
 
@@ -23,12 +24,15 @@ RUN set -eu; \
         arm64) target=aarch64-unknown-linux-musl ;; \
         *) echo "Unsupported architecture: $TARGETARCH" >&2; exit 1 ;; \
     esac; \
-    curl -fLsS --retry 3 \
-        "https://github.com/openai/codex/releases/download/rust-v${CODEX_VERSION}/codex-package-${target}.tar.gz" \
-        -o /tmp/codex.tar.gz; \
+    archive="codex-package-${target}.tar.gz"; \
+    curl -fsSL --retry 3 "https://api.github.com/repos/openai/codex/releases/tags/rust-v${CODEX_VERSION}" -o /tmp/release.json; \
+    digest="$(jq -er --arg name "$archive" '.assets[] | select(.name == $name) | .digest | ltrimstr("sha256:")' /tmp/release.json)"; \
+    curl -fsSL --retry 3 "https://github.com/openai/codex/releases/download/rust-v${CODEX_VERSION}/$archive" -o /tmp/codex.tar.gz; \
+    printf '%s  /tmp/codex.tar.gz\n' "$digest" > /tmp/codex.sha256; \
+    sha256sum --strict -c /tmp/codex.sha256; \
     mkdir -p /opt/codex; \
     tar -xzf /tmp/codex.tar.gz -C /opt/codex; \
-    rm -rf /tmp/codex.tar.gz /opt/codex/codex-resources/voice
+    rm -rf /tmp/codex.tar.gz /tmp/codex.sha256 /tmp/release.json /opt/codex/codex-resources/voice
 
 FROM download AS herdr-download
 ARG TARGETARCH
@@ -50,15 +54,29 @@ RUN set -eu; \
     tar -xzf /tmp/herdr-core.tar.gz -C /usr/local/bin herdr-core; \
     rm /tmp/herdr-core.*
 
+FROM node AS rea-cli
+# renovate: datasource=npm depName=rea-agents
+ARG REA_VERSION=7.2.0
+RUN npm install --prefix /opt/rea --ignore-scripts --no-audit --no-fund --no-package-lock "rea-agents@$REA_VERSION" \
+    && npm cache clean --force
+
+# Give each download stage only its own release metadata.
+RUN --network=none node --input-type=module -e '\
+    import { writeFileSync } from "node:fs"; \
+    import { SUPPORTED_GHIDRA_VERSION } from "/opt/rea/node_modules/rea-agents/dist/ghidra/GhidraReleasePolicy.js"; \
+    import { JADX_RELEASE } from "/opt/rea/node_modules/rea-agents/dist/android/JadxRelease.js"; \
+    writeFileSync("/tmp/ghidra-version", SUPPORTED_GHIDRA_VERSION); \
+    writeFileSync("/tmp/jadx.json", JSON.stringify(JADX_RELEASE))'
+
 FROM download AS ghidra
-# renovate: datasource=github-releases depName=NationalSecurityAgency/ghidra versioning=loose extractVersion=^Ghidra_(?<version>\d+\.\d+(?:\.\d+)?)_build$
-ARG GHIDRA_VERSION=12.2
+COPY --from=rea-cli /tmp/ghidra-version /tmp/ghidra-version
 # The release archive includes a build date. Get its URL and digest from the same release.
 # hadolint ignore=DL3008
 RUN set -eu; \
     apt-get update; \
     apt-get install -y --no-install-recommends unzip; \
     rm -rf /var/lib/apt/lists/*; \
+    GHIDRA_VERSION="$(cat /tmp/ghidra-version)"; \
     curl -fsSL --retry 3 "https://api.github.com/repos/NationalSecurityAgency/ghidra/releases/tags/Ghidra_${GHIDRA_VERSION}_build" -o /tmp/release.json; \
     url="$(jq -er '.assets[] | select(.name | endswith(".zip")) | .browser_download_url' /tmp/release.json)"; \
     digest="$(jq -er '.assets[] | select(.name | endswith(".zip")) | .digest | ltrimstr("sha256:")' /tmp/release.json)"; \
@@ -145,34 +163,23 @@ RUN apt-get update \
     && rm -f /var/log/apt/history.log /var/log/apt/term.log /var/log/dpkg.log /var/cache/ldconfig/aux-cache
 
 COPY --from=golang:1.27-trixie /usr/local/go /usr/local/go
-COPY --from=docker:29-cli /usr/local/bin/docker /usr/local/bin/docker
-COPY --from=docker:29-cli /usr/local/libexec/docker/cli-plugins/ /usr/local/libexec/docker/cli-plugins/
+COPY --from=docker-cli /usr/local/bin/docker /usr/local/bin/docker
+COPY --from=docker-cli /usr/local/libexec/docker/cli-plugins/ /usr/local/libexec/docker/cli-plugins/
 RUN ln -s /usr/local/go/bin/go /usr/local/bin/go \
     && ln -s /usr/local/go/bin/gofmt /usr/local/bin/gofmt
 
 FROM download AS jadx
-# renovate: datasource=github-releases depName=skylot/jadx
-ARG JADX_VERSION=1.5.7
-# hadolint ignore=DL3008
+WORKDIR /opt/rea
+COPY --from=rea-cli /tmp/jadx.json /tmp/jadx.json
 RUN set -eu; \
-    apt-get update; \
-    apt-get install -y --no-install-recommends unzip; \
-    rm -rf /var/lib/apt/lists/*; \
-    curl -fsSL --retry 3 "https://api.github.com/repos/skylot/jadx/releases/tags/v$JADX_VERSION" -o /tmp/release.json; \
-    archive="jadx-$JADX_VERSION.zip"; \
-    digest="$(jq -er --arg name "$archive" '.assets[] | select(.name == $name) | .digest | ltrimstr("sha256:")' /tmp/release.json)"; \
-    curl -fsSL --retry 3 "https://github.com/skylot/jadx/releases/download/v$JADX_VERSION/$archive" -o /tmp/jadx.zip; \
-    printf '%s  /tmp/jadx.zip\n' "$digest" > /tmp/jadx.sha256; \
-    sha256sum -c /tmp/jadx.sha256; \
-    unzip -q /tmp/jadx.zip -d /opt/jadx; \
-    chmod +x /opt/jadx/bin/jadx; \
-    rm /tmp/jadx.zip /tmp/jadx.sha256 /tmp/release.json
-
-FROM node AS rea-cli
-# renovate: datasource=npm depName=rea-agents
-ARG REA_VERSION=7.2.0
-RUN npm install --prefix /opt/rea --ignore-scripts --no-audit --no-fund --no-package-lock "rea-agents@$REA_VERSION" \
-    && npm cache clean --force
+    url="$(jq -er .url /tmp/jadx.json)"; \
+    revision="$(jq -er .revision /tmp/jadx.json)"; \
+    sha256="$(jq -er .sha256 /tmp/jadx.json)"; \
+    curl -fsSL --retry 3 "$url" -o jadx-headless-mcp.jar; \
+    curl -fsSL --retry 3 "https://raw.githubusercontent.com/1013503897/jadx-headless-mcp/$revision/LICENSE" -o LICENSE.jadx-headless-mcp; \
+    printf '%s  jadx-headless-mcp.jar\n' "$sha256" > jar.sha256; \
+    echo '612097054771e7268f449b9d479bd47e7ef0901961d1515804e03f1d84e1920d  LICENSE.jadx-headless-mcp' > license.sha256; \
+    sha256sum --strict -c jar.sha256 license.sha256
 
 FROM full AS rea
 # hadolint ignore=DL3008
@@ -203,22 +210,33 @@ RUN uv venv --no-cache --python /usr/local/bin/python /opt/rea-python \
     && chmod +x /usr/local/bin/rea-python
 COPY --from=ghidra /opt/ghidra /opt/ghidra
 COPY --from=decompiler /out/ /opt/ghidra/Ghidra/Features/Decompiler/os/
-COPY --from=jadx /opt/jadx /opt/jadx
 COPY --from=rea-cli /opt/rea /opt/rea
+COPY --from=jadx /opt/rea/jadx-headless-mcp.jar /opt/rea/LICENSE.jadx-headless-mcp /opt/rea/
+
 ENV GHIDRA_INSTALL_DIR=/opt/ghidra \
-    GHIDRA_HEADLESS=/opt/ghidra/support/analyzeHeadless \
-    REA_GHIDRA_STARTUP_TIMEOUT_MS=300000
+    REA_JADX_MCP_JAR=/opt/rea/jadx-headless-mcp.jar
 # Herdr's implicit startup reads a login profile after OpenShell clears image ENV.
-# Leave the parameter expansions for login time. Only embed these fixed paths and timeout.
+# Leave the parameter expansions for login time. Only embed these fixed paths.
 # hadolint ignore=SC2016
 RUN set -eu; \
-    for name in GHIDRA_INSTALL_DIR GHIDRA_HEADLESS REA_GHIDRA_STARTUP_TIMEOUT_MS; do \
+    for name in GHIDRA_INSTALL_DIR REA_JADX_MCP_JAR; do \
         value="$(printenv "$name")"; \
         printf 'export %s="${%s:-%s}"\n' "$name" "$name" "$value"; \
     done > /etc/profile.d/rea.sh
 RUN ln -s /opt/rea/node_modules/.bin/rea /usr/local/bin/rea \
-    && ln -s /opt/jadx/bin/jadx /usr/local/bin/jadx \
     && ln -s /opt/ghidra/support/analyzeHeadless /usr/local/bin/analyzeHeadless
+# Keep the bundled skill and MCP server available with a new or mounted home.
+RUN mkdir -p /etc/codex/skills \
+    && ln -s /opt/rea/node_modules/rea-agents/skills/reverse-engineer-anything /etc/codex/skills/ \
+    && printf '%s\n' \
+        '[mcp_servers.rea]' \
+        'command = "/usr/local/bin/rea"' \
+        'args = ["mcp"]' \
+        'startup_timeout_sec = 30' \
+        'tool_timeout_sec = 420' \
+        'env_vars = ["GHIDRA_INSTALL_DIR", "REA_JADX_MCP_JAR"]' \
+        'env = { REA_MCP_TOOL_CATALOG_PROFILE = "hot-cold" }' \
+        > /etc/codex/config.toml
 
 FROM ${VARIANT} AS runtime
 COPY --chmod=755 dropbear-entrypoint.sh /usr/local/bin/dropbear-entrypoint
