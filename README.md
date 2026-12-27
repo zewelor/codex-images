@@ -93,13 +93,21 @@ defaults even when OpenShell clears the environment. The profile preserves
 nonempty overrides. Direct `openshell sandbox exec --no-login-shell` commands
 skip the profile. Use a login shell or supply the variables with `--env`.
 
+OpenShell [blocks signals to process groups](https://github.com/ai-openshell/openshell/blob/v0.1.13/crates/openshell-sandbox/src/linux/child_seccomp.rs#L273-L282).
+REA 7.2.0 can return `cleanup_incomplete` with `kill EPERM` after Ghidra or
+JADX produces a result. Check the exit status and the reported resources
+before reusing the sandbox. A successful `rea doctor` check covers setup only.
+
 ### REA in Codex
 
 The REA variant exposes the bundled `reverse-engineer-anything` skill through
 `/etc/codex/skills` and registers the local REA MCP server in
 `/etc/codex/config.toml`. This works with a mounted or empty home directory.
-The server starts with a small tool catalog. Use `discover_tools` to load
-additional tools on demand.
+REA registers its full catalog so Codex can find native and Android tools
+with `tool_search` and load their schemas on demand. If a search during
+startup returns no matches, retry once REA is ready. With REA's `hot-cold`
+profile, Codex 0.180.0 still sees only the initial five tools after
+`discover_tools` reports additional matches.
 
 Use the scoped `rea doctor` command above to check both analysis engines.
 Its exit status and `healthy` describe the requested checks. The broader

@@ -235,7 +235,6 @@ RUN mkdir -p /etc/codex/skills \
         'startup_timeout_sec = 30' \
         'tool_timeout_sec = 420' \
         'env_vars = ["GHIDRA_INSTALL_DIR", "REA_JADX_MCP_JAR"]' \
-        'env = { REA_MCP_TOOL_CATALOG_PROFILE = "hot-cold" }' \
         > /etc/codex/config.toml
 
 FROM ${VARIANT} AS runtime

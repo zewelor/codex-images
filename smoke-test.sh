@@ -221,9 +221,11 @@ with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, te
             assert any(s["enabled"] and s["name"].split(":")[-1] == "reverse-engineer-anything"
                        for s in skills["skills"]), ("REA skill unavailable", skills["errors"])
             servers = request(4, "mcpServerStatus/list", {})["result"]["data"]
-            assert any(s["name"] == "rea" and "discover_tools" in s["tools"]
-                       for s in servers), "REA MCP tools unavailable"
-            print("PASS: Codex sees the REA skill and on-demand MCP tools with a fresh home")
+            tools = next((s["tools"] for s in servers if s["name"] == "rea"), {})
+            required = {"open_binary", "analyze_function", "inspect_go_binary", "inspect_android_method"}
+            missing = required - tools.keys()
+            assert not missing, f"REA tools missing from Codex: {sorted(missing)}"
+            print("PASS: Codex sees the REA skill and MCP tools for native binaries, Go and Android")
     finally:
         client.stdin.close()
         client.terminate()
