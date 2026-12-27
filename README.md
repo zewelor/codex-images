@@ -10,7 +10,7 @@ on port `2222`.
 | --- | --- | --- |
 | `latest` | Python slim on Debian | Everyday work with prebuilt dependencies |
 | `latest-full` | Same Debian base and tools as `latest` | C/C++ builds, Make, pkg-config, Go, JDK 25, Docker CLI, Compose and Buildx |
-| `latest-rea` | `latest-full` | REA, headless Ghidra, JADX, Binwalk, esptool, hex viewers, ARM and RISC-V binutils |
+| `latest-rea` | `latest-full` | REA with Ghidra and JADX providers, Binwalk, esptool, hex viewers, ARM and RISC-V binutils |
 
 The full build extends the lean stage with development packages, Go from the
 official Go image, and the Docker client and plugins from the Docker CLI image.
@@ -20,7 +20,8 @@ Docker CLI needs a separate daemon. The image provides no daemon or socket.
 All variants clear APT lists after installation. Removing files inherited from
 a base layer does not reduce the bytes downloaded for that layer.
 
-Tool versions and base image tags are defined in the [Dockerfile](Dockerfile).
+The [Dockerfile](Dockerfile) pins Codex and checks the architecture-specific
+archive against its SHA-256 digest in the GitHub release before extraction.
 
 Connection logs omit TCP connect/disconnect noise before authentication. Successful
 logins, authentication failures and server errors remain on stderr. The Bash/sed
@@ -28,9 +29,10 @@ wrapper forwards shutdown signals and drains logs before returning the server st
 
 ## Automatic updates
 
-[Renovate](.github/renovate.json) groups all dependencies declared in this image's
-[Dockerfile](Dockerfile) into one update branch, including Codex, Herdr Core, GitHub CLI,
-REA, Ghidra, JADX and base images. Renovate opens branches on the 1st–2nd and 15th–16th of each month in
+[Renovate](.github/renovate.json) groups Dockerfile updates for Codex, Herdr Core,
+GitHub CLI, REA, Python packages and base images into one branch. Ghidra and
+the JADX bridge follow the installed REA release. Renovate opens branches on
+the 1st–2nd and 15th–16th of each month in
 Europe/Lisbon. Existing branches can be updated and automerged outside those
 windows once checks pass. The repository's seven-day release-age delay applies.
 
@@ -48,8 +50,9 @@ Run these commands from a writable project directory.
 ```bash
 rea --version
 rea inspect-artifact "$PWD/firmware.bin" --json
-rea doctor --provider ghidra --target "$PWD/firmware.elf" --json
-jadx --version
+rea doctor --provider ghidra --provider jadx --json
+codex mcp get rea
+rea inspect-android-package "$PWD/app.apk" --json
 ```
 
 The image can inspect a read-only input with networking disabled.
@@ -66,18 +69,44 @@ Scapy and Bleak. This leaves the default Python environment available for
 projects. Installing Bleak does not grant access to a Bluetooth adapter.
 TShark is omitted. Analyze saved captures separately if needed.
 
-The ELF example assumes a separate ELF file with a known memory map.
-Ghidra is installed under `/opt/ghidra`. The ARM64 build compiles the native
+The build reads the verified Ghidra version from the installed `rea-agents`
+package (`dist/ghidra/GhidraReleasePolicy.js`) and installs Ghidra under
+`/opt/ghidra`. The JDK is shared
+with the full image and versioned separately. The ARM64 build compiles the native
 decompiler from the same Ghidra release using the build host's toolchain.
-The AMD64 build uses the bundled Linux decompiler. Ghidra and JADX archives
-are checked against the SHA-256 digests in their GitHub releases.
+The AMD64 build uses the bundled Linux decompiler. The build verifies the
+Ghidra archive against the SHA-256 digest in its GitHub release.
 
-The REA image also supplies `GHIDRA_INSTALL_DIR`, `GHIDRA_HEADLESS` and
-`REA_GHIDRA_STARTUP_TIMEOUT_MS` through `/etc/profile.d/rea.sh`. Herdr Core
+REA uses [jadx-headless-mcp](https://github.com/1013503897/jadx-headless-mcp)
+for Android analysis. Use `rea inspect-android-method` to decompile a method.
+The image omits the standalone `jadx` command.
+The build reads the JAR URL, SHA-256 and source revision from the installed
+`rea-agents` package (`dist/android/JadxRelease.js`). Renovate updates the bridge
+with REA. The build downloads the license at that revision and checks its
+SHA-256 separately so a license change requires review.
+
+REA locates `analyzeHeadless` under `GHIDRA_INSTALL_DIR` and uses its default
+startup timeout. The image supplies `GHIDRA_INSTALL_DIR` and `REA_JADX_MCP_JAR`
+through `/etc/profile.d/rea.sh`. Herdr Core
 reads the login profile on implicit startup, so new terminals get the image
 defaults even when OpenShell clears the environment. The profile preserves
 nonempty overrides. Direct `openshell sandbox exec --no-login-shell` commands
 skip the profile. Use a login shell or supply the variables with `--env`.
+
+### REA in Codex
+
+The REA variant exposes the bundled `reverse-engineer-anything` skill through
+`/etc/codex/skills` and registers the local REA MCP server in
+`/etc/codex/config.toml`. This works with a mounted or empty home directory.
+The server starts with a small tool catalog. Use `discover_tools` to load
+additional tools on demand.
+
+Use the scoped `rea doctor` command above to check both analysis engines.
+Its exit status and `healthy` describe the requested checks. The broader
+`environment_healthy` can be false. In REA 7.2.0, `--client codex --skill`
+checks a user installation under `~/.codex` and `~/.agents` and can report
+the system-wide integration as missing. Check the effective configuration in
+Codex before running `rea setup`, which writes a second registration in your home.
 
 Renovate reads the Dockerfile annotations for GitHub releases, Python packages and the
 `rea-agents` npm package. Debian packages, including the selected JDK major
@@ -226,10 +255,10 @@ verifies that a terminal stays available after reconnecting over SSH. Test
 resources are cleaned up.
 
 `CODEX_VERSION` in the Dockerfile owns the version. CI lints the Dockerfile once
-and runs smoke tests for all three variants. The REA test checks that Herdr
-terminals recover the Ghidra defaults on first use and after the core stops.
-It also assembles a small RV32 function and checks its decompilation over SSH
-without network access.
+and runs smoke tests for all three variants. The REA test runs `rea doctor`
+for Ghidra and JADX in Herdr terminals on first use and after the core stops.
+It checks the skill and MCP tools through the Codex app-server and verifies
+offline decompilation of a synthetic RV32 function and an Android method over SSH.
 CI also verifies builds for amd64 and arm64. The default image gets
 `latest`, `<version>` and `<sha>`. The development image gets `latest-full`,
 `<version>-full` and `<sha>-full`. The analysis image gets
