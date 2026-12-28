@@ -129,7 +129,7 @@ FROM python:3-slim-trixie AS lean
 # hadolint ignore=DL3008
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
-        ca-certificates curl dropbear-bin git jq just libatomic1 libstdc++6 openssh-client time unzip \
+        bubblewrap ca-certificates curl dropbear-bin git jq just libatomic1 libstdc++6 openssh-client time unzip \
     && rm -rf /var/lib/apt/lists/* \
     && rm -f /var/log/apt/history.log /var/log/apt/term.log /var/log/dpkg.log /var/cache/ldconfig/aux-cache
 

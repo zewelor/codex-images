@@ -25,6 +25,7 @@ trap cleanup EXIT
 docker run --rm --network none "$image_tag" cat /usr/local/bin/codex-entrypoint > "$test_dir/entrypoint.sh"
 python3 "$(dirname "$0")/entrypoint-test.py" "$test_dir/entrypoint.sh"
 docker run --rm --network none "$image_tag" codex --version
+docker run --rm --network none "$image_tag" bwrap --version
 docker run --rm --network none "$image_tag" codex remote-control --no-daemon --help >/dev/null
 docker run --rm --network none "$image_tag" hc --version
 if [[ "${VARIANT:-lean}" == rea ]]; then
