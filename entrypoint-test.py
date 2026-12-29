@@ -316,6 +316,48 @@ def check_remote_only_failure(root):
         finish(process)
 
 
+def check_existing_host_key_permissions(root):
+    # Safe read-only host keys (e.g. Kubernetes Secret 0400) must work without chmod.
+    ro_case = root / "readonly-host-key"
+    state, home, _config, bindir, script = make_harness(ro_case)
+    ssh_dir = home / ".ssh"
+    ssh_dir.mkdir()
+    (ssh_dir / "authorized_keys").write_text("ssh-ed25519 synthetic-key test\n")
+    ro_dir = ro_case / "ro-dir"
+    ro_dir.mkdir()
+    key = ro_dir / "host-key"
+    key.write_text("synthetic-preexisting-host-key\n")
+    key.chmod(0o400)
+    ro_dir.chmod(0o555)
+    try:
+        process = start(script, environment(state, home, bindir, {"SSH_HOST_KEY": str(key)}))
+        try:
+            wait_for(process, required=[state / "ssh.ready"])
+            assert key.stat().st_mode & 0o777 == 0o400, "safe host key permissions must not be changed"
+            assert key.read_text() == "synthetic-preexisting-host-key\n"
+        finally:
+            finish(process, signal.SIGTERM)
+    finally:
+        ro_dir.chmod(0o700)
+        key.chmod(0o600)
+
+    # Unsafe writable host keys must be tightened to 0600.
+    loose_case = root / "loose-host-key"
+    state, home, _config, bindir, script = make_harness(loose_case)
+    ssh_dir = home / ".ssh"
+    ssh_dir.mkdir()
+    (ssh_dir / "authorized_keys").write_text("ssh-ed25519 synthetic-key test\n")
+    loose_key = loose_case / "host-key"
+    loose_key.write_text("synthetic-loose-host-key\n")
+    loose_key.chmod(0o644)
+    process = start(script, environment(state, home, bindir, {"SSH_HOST_KEY": str(loose_key)}))
+    try:
+        wait_for(process, required=[state / "ssh.ready"])
+        assert loose_key.stat().st_mode & 0o777 == 0o600, "unsafe host key permissions were not tightened"
+    finally:
+        finish(process, signal.SIGTERM)
+
+
 def main():
     with tempfile.TemporaryDirectory(prefix="codex-entrypoint-test-") as temporary:
         root = Path(temporary)
@@ -326,6 +368,7 @@ def main():
         check_ssh_setup(root / "combined", combined=True)
         for mode in (0o700, 0o755, 0o555):
             check_default_authorized_keys(root / f"default-keys-{mode:o}", mode)
+        check_existing_host_key_permissions(root)
         (root / "failures").mkdir()
         check_remaining_failures(root / "failures")
         (root / "shutdown").mkdir()

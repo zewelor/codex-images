@@ -4,4 +4,5 @@ skip = [
   "DF012", # missing HEALTHCHECK instruction
   "DF022", # missing EXPOSE instruction
   "DF052", # apk add without pinned package versions
+  "DF096", # .dockerignore uses a deny-all allowlist (*) that already excludes secrets and .git
 ]

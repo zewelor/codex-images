@@ -40,11 +40,21 @@ if [[ "$ssh_enabled" == true ]]; then
     fi
     host_key="${SSH_HOST_KEY-/etc/dropbear/dropbear_ed25519_host_key}"
     [[ "$host_key" == /* ]] || host_key="$PWD/$host_key"
-    mkdir -p "$(dirname "$host_key")"
     if [[ ! -f "$host_key" ]]; then
+        mkdir -p "$(dirname "$host_key")"
         dropbearkey -t ed25519 -f "$host_key" >/dev/null
+        chmod 600 "$host_key"
+    else
+        if [[ ! -r "$host_key" ]]; then
+            echo 'ERROR: SSH_HOST_KEY must name a readable file' >&2
+            exit 1
+        fi
+        # Existing safe keys may be mounted read-only (e.g. a Kubernetes Secret).
+        key_mode="$(stat -Lc '%a' "$host_key")"
+        if (( (8#$key_mode & 0077) != 0 )); then
+            chmod 600 "$host_key"
+        fi
     fi
-    chmod 600 "$host_key"
 fi
 
 cd "$HOME"

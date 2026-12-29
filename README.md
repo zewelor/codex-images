@@ -191,7 +191,7 @@ Supply these paths; operator credentials and settings belong in the runtime:
 | --- | --- |
 | `/home/codex` | Writable by UID 1000; persist to retain projects, credentials and sessions. |
 | `/home/codex/.ssh/authorized_keys` | Read-only public keys, readable by UID 1000, no group/other write permission. |
-| `/etc/dropbear` | Writable by UID 1000; persist to retain SSH host keys. |
+| `/etc/dropbear` | Writable by UID 1000 when generating a host key; persist (or mount an existing `0400`/`0600` key read-only) to retain SSH host keys. |
 
 Keep home and `.ssh` writable only by their owner. Protect credential storage and backups.
 
@@ -200,13 +200,14 @@ sets `.ssh` to `0700` if it is writable by group or others. Already-safe `.ssh` 
 retain their permissions, including root-owned or read-only mounts with readable keys.
 An unsafe directory that cannot be secured stops startup. SSH inputs are required and
 prepared only when SSH is enabled.
-It reuses an existing host key and generates one only when missing; preserve its storage to retain
+It reuses an existing host key (preserving already-safe `0400`/`0600` permissions, including
+read-only mounts) and generates one only when missing; preserve its storage to retain
 the trusted fingerprint. No host key or authorized operator key is baked into the image.
 
 | Environment variable | Default and contract |
 | --- | --- |
 | `SSH_LISTEN` | `2222`; accepts Dropbear's `[address:]port`. Use `127.0.0.1:2222` for access exclusively through a Pod port-forward. |
-| `SSH_HOST_KEY` | `/etc/dropbear/dropbear_ed25519_host_key`; requires writable persistent storage. For a home-only PVC, select `/home/codex/.ssh/dropbear_ed25519_host_key`. |
+| `SSH_HOST_KEY` | `/etc/dropbear/dropbear_ed25519_host_key`; requires writable persistent storage when generating a missing key, or a readable existing key with no group/other permissions (such as a read-only Secret). For a home-only PVC, select `/home/codex/.ssh/dropbear_ed25519_host_key`. |
 | `SSH_AUTHORIZED_KEYS_FILE` | `/home/codex/.ssh/authorized_keys`; an existing readable, nonempty public-key file with SSH-compatible ownership and permissions. A different source is copied into home with mode `0600`, supporting a read-only ConfigMap mount. |
 | `CODEX_AGENTS_FILE` | Unset; when supplied, must name a readable file and manages the `/home/codex/.codex/AGENTS.md` symlink. Otherwise existing instructions are preserved. |
 
