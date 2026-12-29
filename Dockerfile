@@ -158,7 +158,7 @@ FROM lean AS full
 # hadolint ignore=DL3008
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
-        build-essential libffi-dev libssl-dev openjdk-25-jdk-headless pkg-config procps zlib1g-dev \
+        build-essential fontconfig libcairo2 libffi-dev libssl-dev openjdk-25-jdk-headless pkg-config procps zlib1g-dev \
     && rm -rf /var/lib/apt/lists/* \
     && rm -f /var/log/apt/history.log /var/log/apt/term.log /var/log/dpkg.log /var/cache/ldconfig/aux-cache
 
