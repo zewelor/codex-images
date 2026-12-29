@@ -12,6 +12,8 @@ on port `2222`.
 | `latest-full` | Same Debian base and tools as `latest` | C/C++ builds, Make, pkg-config, Cairo, Fontconfig, Go, JDK 25, Docker CLI, Compose and Buildx |
 | `latest-rea` | `latest-full` | REA with Ghidra and JADX providers, Binwalk, esptool, hex viewers, ARM and RISC-V binutils |
 
+`images.json` lists each variant, its purpose and its full image reference pinned by digest.
+
 The full build extends the lean stage with development packages, Go from the
 official Go image, and the Docker client and plugins from the Docker CLI image.
 All variants use the GitHub CLI release archive for the target architecture.
