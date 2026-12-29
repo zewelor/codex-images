@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       use_cache:
-        description: Use Docker cache
+        description: Restore Docker cache before rebuilding
         default: true
         type: boolean
 
@@ -97,7 +97,6 @@ jobs:
           tags: codex:test
           build-args: VARIANT=${{ matrix.variant }}
           cache-from: &cache_from ${{ (github.event_name != 'workflow_dispatch' || inputs.use_cache) && format('type=gha,scope=codex-{0}', matrix.variant) || '' }}
-          cache-to: &cache_to type=gha,mode=max,scope=codex-${{ matrix.variant }}
       - name: Run smoke test
         run: ./smoke-test.sh codex:test
       - name: Verify multi-platform build
@@ -110,7 +109,8 @@ jobs:
           provenance: false
           outputs: type=image,push=false,oci-mediatypes=true,rewrite-timestamp=true
           cache-from: *cache_from
-          cache-to: *cache_to
+          # Only export here. A native-only export would replace the index containing ARM64 layers.
+          cache-to: type=gha,mode=max,scope=codex-${{ matrix.variant }}
 
   publish:
     needs: [lint, verify]
@@ -207,7 +207,6 @@ jobs:
           context: ./
           build-args: VARIANT=${{ matrix.variant }}
           cache-from: *cache_from
-          cache-to: *cache_to
           platforms: linux/amd64,linux/arm64
           # Keep the source link and version in the image. Revision stays in the SHA tag and provenance.
           labels: |
