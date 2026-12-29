@@ -40,8 +40,8 @@ jobs:
           IMAGES: |
             [
               {"name":"lean","description":"Use for documentation, reviews and Python or Node.js tests with prebuilt dependencies. Includes uv, pip, npm and just."},
-              {"name":"full","description":"Use for Go, JDK 25, C/C++, Make, pkg-config, native extensions, Cairo or Fontconfig. Includes lean plus Docker CLI, Compose and Buildx. Containers require a separate daemon."},
-              {"name":"rea","description":"Use for offline firmware, binary or Android analysis with REA, Ghidra, the JADX provider, Binwalk or rea-python. Includes full. No standalone jadx CLI or device access."}
+              {"name":"full","description":"Use for Go, C/C++, Make, pkg-config, native extensions, Cairo or Fontconfig. Includes lean plus Docker CLI, Compose and Buildx. Containers require a separate daemon."},
+              {"name":"rea","description":"Use for offline firmware, binary or Android analysis with REA, Ghidra, the JADX provider, JDK 25, Binwalk or rea-python. Includes full. No standalone jadx CLI or device access."}
             ]
         run: |
           set -euo pipefail

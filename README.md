@@ -9,8 +9,8 @@ on port `2222`.
 | GHCR tag | Base | Purpose |
 | --- | --- | --- |
 | `latest` | Python slim on Debian | Everyday work with prebuilt dependencies |
-| `latest-full` | Same Debian base and tools as `latest` | C/C++ builds, Make, pkg-config, Cairo, Fontconfig, Go, JDK 25, Docker CLI, Compose and Buildx |
-| `latest-rea` | `latest-full` | REA with Ghidra and JADX providers, Binwalk, esptool, hex viewers, ARM and RISC-V binutils |
+| `latest-full` | Same Debian base and tools as `latest` | C/C++ builds, Make, pkg-config, Cairo, Fontconfig, Go, Docker CLI, Compose and Buildx |
+| `latest-rea` | `latest-full` | REA with Ghidra, JADX provider and JDK 25, Binwalk, esptool, hex viewers, ARM and RISC-V binutils |
 
 `images.json` lists each variant, its purpose and its full image reference pinned by digest.
 
@@ -73,8 +73,14 @@ TShark is omitted. Analyze saved captures separately if needed.
 
 The build reads the verified Ghidra version from the installed `rea-agents`
 package (`dist/ghidra/GhidraReleasePolicy.js`) and installs Ghidra under
-`/opt/ghidra`. The JDK is shared
-with the full image and versioned separately. The ARM64 build compiles the native
+`/opt/ghidra`. To keep the analysis image smaller for offline headless use,
+the build omits Ghidra documentation, uninstalled extensions, live-debugger,
+server and BSim modules, source archives, non-Linux host binaries, and the
+MSVC `FunctionID` `.fidbf` signature databases. It also prunes optional
+`frida` sources, source maps, Windows `.pdb` symbols and non-target platform
+native packages from `/opt/rea`. The `rea` variant installs headless OpenJDK 25
+directly and omits `jmods` (`java`, `javac` and `jar` remain available; `jlink`
+is not). The ARM64 build compiles the native
 decompiler from the same Ghidra release using the build host's toolchain.
 The AMD64 build uses the bundled Linux decompiler. The build verifies the
 Ghidra archive against the SHA-256 digest in its GitHub release.

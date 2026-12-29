@@ -107,6 +107,7 @@ if [[ "${VARIANT:-lean}" == rea ]]; then
         jq -er .normalized_result result.json | grep -F "+ 7;"
 
         # Use the D8 compiler bundled in the bridge to make a minimal APK offline.
+        javac -version
         echo "package test; public class Probe { public static int plusSeven(int x) { return x + 7; } }" > Probe.java
         javac --release 17 -d . Probe.java
         java -cp "$REA_JADX_MCP_JAR" com.android.tools.r8.D8 test/Probe.class
@@ -132,7 +133,10 @@ if [[ "${VARIANT:-lean}" == full || "${VARIANT:-lean}" == rea ]]; then
     ssh_command "python -c 'import ctypes; ctypes.CDLL(\"libcairo.so.2\"); ctypes.CDLL(\"libfontconfig.so.1\")'"
     ssh_command 'fc-match sans-serif'
     # shellcheck disable=SC2016
-    ssh_command 'set -eu; gcc --version; g++ --version; make --version; pkg-config --version; go version; javac -version; docker --version; docker compose version; docker buildx version; test "$(id -G)" = 1000'
+    ssh_command 'set -eu; gcc --version; g++ --version; make --version; pkg-config --version; go version; docker --version; docker compose version; docker buildx version; test "$(id -G)" = 1000'
+    if [[ "${VARIANT:-lean}" == full ]]; then
+        ssh_command 'if command -v javac; then echo "Unexpected javac in full image" >&2; exit 1; fi'
+    fi
 else
     ssh_command 'if command -v gcc; then echo "Unexpected compiler in lean image" >&2; exit 1; fi'
 fi
