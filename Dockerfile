@@ -18,14 +18,20 @@ FROM download AS codex-download
 ARG TARGETARCH
 # renovate: datasource=github-releases depName=openai/codex extractVersion=^rust-v(?<version>\d+\.\d+\.\d+)$
 ARG CODEX_VERSION=0.180.0
-RUN set -eu; \
+RUN --mount=type=secret,id=github_token set -eu; \
     case "$TARGETARCH" in \
         amd64) target=x86_64-unknown-linux-musl ;; \
         arm64) target=aarch64-unknown-linux-musl ;; \
         *) echo "Unsupported architecture: $TARGETARCH" >&2; exit 1 ;; \
     esac; \
     archive="codex-package-${target}.tar.gz"; \
-    curl -fsSL --retry 3 "https://api.github.com/repos/openai/codex/releases/tags/rust-v${CODEX_VERSION}" -o /tmp/release.json; \
+    if [ -s /run/secrets/github_token ]; then \
+        (umask 077; printf 'header = "Authorization: Bearer %s"\n' "$(tr -d '\r\n' < /run/secrets/github_token)" > /tmp/curl-auth.cfg); \
+        curl -fsSL --retry 3 -K /tmp/curl-auth.cfg "https://api.github.com/repos/openai/codex/releases/tags/rust-v${CODEX_VERSION}" -o /tmp/release.json; \
+        rm -f /tmp/curl-auth.cfg; \
+    else \
+        curl -fsSL --retry 3 "https://api.github.com/repos/openai/codex/releases/tags/rust-v${CODEX_VERSION}" -o /tmp/release.json; \
+    fi; \
     digest="$(jq -er --arg name "$archive" '.assets[] | select(.name == $name) | .digest | ltrimstr("sha256:")' /tmp/release.json)"; \
     curl -fsSL --retry 3 "https://github.com/openai/codex/releases/download/rust-v${CODEX_VERSION}/$archive" -o /tmp/codex.tar.gz; \
     printf '%s  /tmp/codex.tar.gz\n' "$digest" > /tmp/codex.sha256; \
@@ -54,24 +60,15 @@ RUN set -eu; \
     tar -xzf /tmp/herdr-core.tar.gz -C /usr/local/bin herdr-core; \
     rm /tmp/herdr-core.*
 
-FROM node AS rea-cli
-ARG TARGETARCH
+FROM --platform=$BUILDPLATFORM node:26-trixie-slim AS rea-cli-base
 # renovate: datasource=npm depName=rea-agents
 ARG REA_VERSION=7.2.0
 RUN set -eu; \
-    case "$TARGETARCH" in \
-        amd64) other_arch=arm64 ;; \
-        arm64) other_arch=x64 ;; \
-        *) echo "Unsupported architecture: $TARGETARCH" >&2; exit 1 ;; \
-    esac; \
     npm install --prefix /opt/rea --ignore-scripts --omit=optional --no-audit --no-fund --no-package-lock "rea-agents@$REA_VERSION"; \
     npm cache clean --force; \
     rm -rf /opt/rea/node_modules/rea-agents/native/windows; \
     find /opt/rea/node_modules -type f \( -name '*.map' -o -name '*.pdb' \) -delete; \
-    find /opt/rea/node_modules -type d \( \
-        -name '*-win32-*' -o -name '*-darwin-*' -o -name '*-musl' \
-        -o -name "*-linux-${other_arch}" -o -name "*-linux-${other_arch}-*" \
-    \) -prune -exec rm -rf {} +
+    find /opt/rea/node_modules -type d \( -name '*-win32-*' -o -name '*-darwin-*' -o -name '*-musl' \) -prune -exec rm -rf {} +
 
 # Give each download stage only its own release metadata.
 RUN --network=none node --input-type=module -e '\
@@ -81,16 +78,34 @@ RUN --network=none node --input-type=module -e '\
     writeFileSync("/tmp/ghidra-version", SUPPORTED_GHIDRA_VERSION); \
     writeFileSync("/tmp/jadx.json", JSON.stringify(JADX_RELEASE))'
 
+FROM rea-cli-base AS rea-cli
+ARG TARGETARCH
+RUN set -eu; \
+    case "$TARGETARCH" in \
+        amd64) other_arch=arm64 ;; \
+        arm64) other_arch=x64 ;; \
+        *) echo "Unsupported architecture: $TARGETARCH" >&2; exit 1 ;; \
+    esac; \
+    find /opt/rea/node_modules -type d \( \
+        -name "*-linux-${other_arch}" -o -name "*-linux-${other_arch}-*" \
+    \) -prune -exec rm -rf {} +
+
 FROM download AS ghidra
-COPY --from=rea-cli /tmp/ghidra-version /tmp/ghidra-version
+COPY --from=rea-cli-base /tmp/ghidra-version /tmp/ghidra-version
 # The release archive includes a build date. Get its URL and digest from the same release.
 # hadolint ignore=DL3008
-RUN set -eu; \
+RUN --mount=type=secret,id=github_token set -eu; \
     apt-get update; \
     apt-get install -y --no-install-recommends unzip; \
     rm -rf /var/lib/apt/lists/*; \
     GHIDRA_VERSION="$(cat /tmp/ghidra-version)"; \
-    curl -fsSL --retry 3 "https://api.github.com/repos/NationalSecurityAgency/ghidra/releases/tags/Ghidra_${GHIDRA_VERSION}_build" -o /tmp/release.json; \
+    if [ -s /run/secrets/github_token ]; then \
+        (umask 077; printf 'header = "Authorization: Bearer %s"\n' "$(tr -d '\r\n' < /run/secrets/github_token)" > /tmp/curl-auth.cfg); \
+        curl -fsSL --retry 3 -K /tmp/curl-auth.cfg "https://api.github.com/repos/NationalSecurityAgency/ghidra/releases/tags/Ghidra_${GHIDRA_VERSION}_build" -o /tmp/release.json; \
+        rm -f /tmp/curl-auth.cfg; \
+    else \
+        curl -fsSL --retry 3 "https://api.github.com/repos/NationalSecurityAgency/ghidra/releases/tags/Ghidra_${GHIDRA_VERSION}_build" -o /tmp/release.json; \
+    fi; \
     url="$(jq -er '.assets[] | select(.name | endswith(".zip")) | .browser_download_url' /tmp/release.json)"; \
     digest="$(jq -er '.assets[] | select(.name | endswith(".zip")) | .digest | ltrimstr("sha256:")' /tmp/release.json)"; \
     curl -fsSL --retry 3 "$url" -o /tmp/ghidra.zip; \
@@ -199,7 +214,7 @@ RUN ln -s /usr/local/go/bin/go /usr/local/bin/go \
 
 FROM download AS jadx
 WORKDIR /opt/rea
-COPY --from=rea-cli /tmp/jadx.json /tmp/jadx.json
+COPY --from=rea-cli-base /tmp/jadx.json /tmp/jadx.json
 RUN set -eu; \
     url="$(jq -er .url /tmp/jadx.json)"; \
     revision="$(jq -er .revision /tmp/jadx.json)"; \
