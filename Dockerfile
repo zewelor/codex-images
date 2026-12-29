@@ -55,10 +55,23 @@ RUN set -eu; \
     rm /tmp/herdr-core.*
 
 FROM node AS rea-cli
+ARG TARGETARCH
 # renovate: datasource=npm depName=rea-agents
 ARG REA_VERSION=7.2.0
-RUN npm install --prefix /opt/rea --ignore-scripts --no-audit --no-fund --no-package-lock "rea-agents@$REA_VERSION" \
-    && npm cache clean --force
+RUN set -eu; \
+    case "$TARGETARCH" in \
+        amd64) other_arch=arm64 ;; \
+        arm64) other_arch=x64 ;; \
+        *) echo "Unsupported architecture: $TARGETARCH" >&2; exit 1 ;; \
+    esac; \
+    npm install --prefix /opt/rea --ignore-scripts --omit=optional --no-audit --no-fund --no-package-lock "rea-agents@$REA_VERSION"; \
+    npm cache clean --force; \
+    rm -rf /opt/rea/node_modules/rea-agents/native/windows; \
+    find /opt/rea/node_modules -type f \( -name '*.map' -o -name '*.pdb' \) -delete; \
+    find /opt/rea/node_modules -type d \( \
+        -name '*-win32-*' -o -name '*-darwin-*' -o -name '*-musl' \
+        -o -name "*-linux-${other_arch}" -o -name "*-linux-${other_arch}-*" \
+    \) -prune -exec rm -rf {} +
 
 # Give each download stage only its own release metadata.
 RUN --network=none node --input-type=module -e '\
@@ -85,7 +98,23 @@ RUN set -eu; \
     sha256sum -c /tmp/ghidra.sha256; \
     unzip -q /tmp/ghidra.zip -d /opt; \
     mv "/opt/ghidra_${GHIDRA_VERSION}_PUBLIC" /opt/ghidra; \
-    rm /tmp/ghidra.zip /tmp/ghidra.sha256 /tmp/release.json
+    rm /tmp/ghidra.zip /tmp/ghidra.sha256 /tmp/release.json; \
+    # Prune docs, uninstalled extensions, live-debugger/server/BSim modules, MSVC FunctionID DBs, source archives and non-Linux binaries.
+    rm -rf \
+        /opt/ghidra/docs \
+        /opt/ghidra/Extensions \
+        /opt/ghidra/server \
+        /opt/ghidra/Ghidra/Debug \
+        /opt/ghidra/Ghidra/Features/BSim \
+        /opt/ghidra/Ghidra/Features/BSimFeatureVisualizer \
+        /opt/ghidra/Ghidra/Features/GhidraServer \
+        /opt/ghidra/Ghidra/Features/VersionTrackingBSim \
+        /opt/ghidra/Ghidra/Features/FunctionID/data/vs*.fidbf; \
+    find /opt/ghidra -type f -name '*-src.zip' -delete; \
+    find /opt/ghidra -type d \( -name 'win_*' -o -name 'mac_*' \) -prune -exec rm -rf {} +
+
+FROM ghidra AS ghidra-runtime
+RUN rm -rf /opt/ghidra/Ghidra/Features/Decompiler/src
 
 # Ghidra ships the Linux x86-64 decompiler. Build the ARM64 binary from the same release.
 FROM ghidra AS ghidra-arm64
@@ -158,7 +187,7 @@ FROM lean AS full
 # hadolint ignore=DL3008
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
-        build-essential fontconfig libcairo2 libffi-dev libssl-dev openjdk-25-jdk-headless pkg-config procps zlib1g-dev \
+        build-essential fontconfig libcairo2 libffi-dev libssl-dev pkg-config procps zlib1g-dev \
     && rm -rf /var/lib/apt/lists/* \
     && rm -f /var/log/apt/history.log /var/log/apt/term.log /var/log/dpkg.log /var/cache/ldconfig/aux-cache
 
@@ -186,8 +215,8 @@ FROM full AS rea
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         7zip binutils-arm-none-eabi binutils-riscv64-linux-gnu binwalk bsdextrautils \
-        esptool file hexedit hexyl vbindiff xxd \
-    && rm -rf /var/lib/apt/lists/* \
+        esptool file hexedit hexyl openjdk-25-jdk-headless vbindiff xxd \
+    && rm -rf /usr/lib/jvm/java-25-openjdk-*/jmods /var/lib/apt/lists/* \
     && rm -f /var/log/apt/history.log /var/log/apt/term.log /var/log/dpkg.log /var/cache/ldconfig/aux-cache
 # Keep analysis libraries separate from project and system Python packages.
 # renovate: datasource=pypi depName=pyelftools
@@ -208,7 +237,7 @@ RUN uv venv --no-cache --python /usr/local/bin/python /opt/rea-python \
         "capstone==$CAPSTONE_VERSION" "scapy==$SCAPY_VERSION" "bleak==$BLEAK_VERSION" \
     && printf '%s\n' '#!/bin/sh' 'exec /opt/rea-python/bin/python "$@"' > /usr/local/bin/rea-python \
     && chmod +x /usr/local/bin/rea-python
-COPY --from=ghidra /opt/ghidra /opt/ghidra
+COPY --from=ghidra-runtime /opt/ghidra /opt/ghidra
 COPY --from=decompiler /out/ /opt/ghidra/Ghidra/Features/Decompiler/os/
 COPY --from=rea-cli /opt/rea /opt/rea
 COPY --from=jadx /opt/rea/jadx-headless-mcp.jar /opt/rea/LICENSE.jadx-headless-mcp /opt/rea/
