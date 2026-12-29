@@ -9,7 +9,7 @@ on port `2222`.
 | GHCR tag | Base | Purpose |
 | --- | --- | --- |
 | `latest` | Python slim on Debian | Everyday work with prebuilt dependencies |
-| `latest-full` | Same Debian base and tools as `latest` | C/C++ builds, Make, pkg-config, Go, JDK 25, Docker CLI, Compose and Buildx |
+| `latest-full` | Same Debian base and tools as `latest` | C/C++ builds, Make, pkg-config, Cairo, Fontconfig, Go, JDK 25, Docker CLI, Compose and Buildx |
 | `latest-rea` | `latest-full` | REA with Ghidra and JADX providers, Binwalk, esptool, hex viewers, ARM and RISC-V binutils |
 
 The full build extends the lean stage with development packages, Go from the

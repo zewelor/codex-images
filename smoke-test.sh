@@ -129,6 +129,8 @@ ssh_command 'set -eu; test "$(id -u)" = 1000; codex --version; git --version; gh
 ssh_command 'if command -v kubectl; then echo "Unexpected kubectl in Codex image" >&2; exit 1; fi'
 ssh_command 'set -eu; jq --version; unzip -v; uv --version; uvx --version; uvx --from example --help >/dev/null'
 if [[ "${VARIANT:-lean}" == full || "${VARIANT:-lean}" == rea ]]; then
+    ssh_command "python -c 'import ctypes; ctypes.CDLL(\"libcairo.so.2\"); ctypes.CDLL(\"libfontconfig.so.1\")'"
+    ssh_command 'fc-match sans-serif'
     # shellcheck disable=SC2016
     ssh_command 'set -eu; gcc --version; g++ --version; make --version; pkg-config --version; go version; javac -version; docker --version; docker compose version; docker buildx version; test "$(id -G)" = 1000'
 else
