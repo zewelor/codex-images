@@ -16,6 +16,9 @@ on:
 permissions:
   contents: read
 
+env:
+  IMAGE_REPOSITORY: ghcr.io/${{ github.repository_owner }}/codex
+
 concurrency:
   group: codex-image-${{ github.ref }}
   queue: max
@@ -28,7 +31,27 @@ jobs:
     timeout-minutes: 10
     outputs:
       main: ${{ steps.ref.outputs.main }}
+      images: ${{ steps.images.outputs.images }}
     steps:
+      # List variants in preference order. Add one publish output per name.
+      - name: Define the build matrix and image descriptions
+        id: images
+        env:
+          IMAGES: |
+            [
+              {"name":"lean","description":"Use for documentation, reviews and Python or Node.js tests with prebuilt dependencies. Includes uv, pip, npm and just."},
+              {"name":"full","description":"Use for Go, JDK 25, C/C++, Make, pkg-config, native extensions, Cairo or Fontconfig. Includes lean plus Docker CLI, Compose and Buildx. Containers require a separate daemon."},
+              {"name":"rea","description":"Use for offline firmware, binary or Android analysis with REA, Ghidra, the JADX provider, Binwalk or rea-python. Includes full. No standalone jadx CLI or device access."}
+            ]
+        run: |
+          set -euo pipefail
+          images=$(jq -ce '
+            select(length > 0 and length == (unique_by(.name) | length))
+            | select(all(.[];
+                (.name | test("\\A[a-z][a-z0-9-]*\\z")) and
+                (.description | test("\\S") and (test("\\p{Cc}") | not))))
+          ' <<< "$IMAGES")
+          echo "images=$images" >> "$GITHUB_OUTPUT"
       - name: Check exact publication ref
         id: ref
         shell: bash
@@ -54,7 +77,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix: &variants
-        variant: [lean, full, rea]
+        variant: ${{ fromJSON(needs.lint.outputs.images).*.name }}
     env:
       VARIANT: ${{ matrix.variant }}
     steps:
@@ -91,6 +114,11 @@ jobs:
 
   publish:
     needs: [lint, verify]
+    # Empty matrix outputs are skipped. Keep each pushed index under its own key.
+    outputs:
+      lean: ${{ matrix.variant == 'lean' && steps.docker_build.outputs.digest || '' }}
+      full: ${{ matrix.variant == 'full' && steps.docker_build.outputs.digest || '' }}
+      rea: ${{ matrix.variant == 'rea' && steps.docker_build.outputs.digest || '' }}
     if: >-
       needs.lint.outputs.main == 'true' &&
       ((github.event_name == 'push' && !github.event.deleted) ||
@@ -125,7 +153,7 @@ jobs:
         id: meta
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6
         with:
-          images: ghcr.io/${{ github.repository_owner }}/codex
+          images: ${{ env.IMAGE_REPOSITORY }}
           tags: |
             type=sha,format=long,prefix=
             type=raw,value=${{ steps.get_version.outputs.version }}
@@ -154,7 +182,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
-        run: |
+        run: &check_main |
           set -euo pipefail
           if [[ "$GITHUB_REF" != refs/heads/main ]]; then
             echo "::notice::Skipping publication for $GITHUB_REF because it is outside refs/heads/main."
@@ -190,6 +218,54 @@ jobs:
         if: ${{ steps.main-tip.outputs.current == 'true' }}
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4
         with:
-          subject-name: ghcr.io/${{ github.repository_owner }}/codex
+          subject-name: ${{ env.IMAGE_REPOSITORY }}
           subject-digest: ${{ steps.docker_build.outputs.digest }}
           push-to-registry: true
+
+  # Reserve releases/latest/download/images.json for completed publications.
+  # A new release leaves the previous asset available if an upload fails.
+  catalog:
+    needs: [lint, publish]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Pin each catalog entry to its published image index
+        id: render
+        env:
+          IMAGES: ${{ needs.lint.outputs.images }}
+          DIGESTS: ${{ toJSON(needs.publish.outputs) }}
+        run: |
+          set -euo pipefail
+          jq -e --arg repo "${IMAGE_REPOSITORY,,}" --argjson pins "$DIGESTS" '
+            map(
+              if ($pins[.name] // "" | test("\\Asha256:[0-9a-f]{64}\\z"))
+              then . + {image: ($repo + "@" + $pins[.name])}
+              else error("Missing or invalid index digest for " + .name)
+              end
+            )
+          ' <<< "$IMAGES" > images.json
+      - name: Verify that every catalog image is publicly readable
+        run: |
+          set -euo pipefail
+          jq -r '.[].image' images.json | while IFS= read -r image; do
+            echo "Checking $image"
+            docker buildx imagetools inspect --raw "$image" > /dev/null
+          done
+      - name: Check current main for catalog publication
+        id: main-tip
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: *check_main
+      - name: Publish image catalog
+        if: ${{ steps.main-tip.outputs.current == 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release create "images-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" images.json \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest \
+            --title "Codex image catalog #${GITHUB_RUN_NUMBER}" \
+            --notes "Multi-platform images for ${IMAGE_REPOSITORY} at ${GITHUB_SHA}."
