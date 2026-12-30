@@ -14,6 +14,18 @@
     "enabled": true
   },
   "timezone": "Europe/Lisbon",
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "Track GitHub branches pinned by commit in Dockerfile ADD instructions",
+      "managerFilePatterns": ["/^Dockerfile$/"],
+      "matchStrings": [
+        "# renovate: branch=(?<currentValue>\\S+)\\s+ADD https://github\\.com/(?<depName>[\\w.-]+/[\\w.-]+)\\.git#(?<currentDigest>[a-f0-9]{40})"
+      ],
+      "datasourceTemplate": "github-digest",
+      "autoReplaceStringTemplate": "# renovate: branch={{{newValue}}}\nADD https://github.com/{{{depName}}}.git#{{{newDigest}}}"
+    }
+  ],
   "minimumReleaseAge": "7 days",
   "packageRules": [
     {
@@ -36,6 +48,12 @@
       ],
       "groupName": "weekly dependencies",
       "separateMajorMinor": false
+    },
+    {
+      "description": "Track the latest agents-skills main commit even when the branch changes daily",
+      "matchDatasources": ["github-digest"],
+      "matchPackageNames": ["zewelor/agents-skills"],
+      "minimumReleaseAge": null
     },
     {
       "matchPackageNames": [

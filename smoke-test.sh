@@ -172,7 +172,8 @@ ssh_command 'set -eu; printf persisted > ~/project.txt; printf persisted > ~/.co
 ssh_command "printf '%s\n' 'sandbox_mode = \"danger-full-access\"' 'approval_policy = \"on-request\"' > ~/.codex/config.toml"
 host_key="$(docker exec "$container" sha256sum /etc/dropbear/dropbear_ed25519_host_key)"
 
-python3 - "$container" "${VARIANT:-lean}" <<'PY'
+check_codex() {
+    python3 - "$container" "${VARIANT:-lean}" "$1" <<'PY'
 import json
 import queue
 import subprocess
@@ -180,10 +181,17 @@ import sys
 import threading
 import time
 
-command = ["docker", "exec", "-i", sys.argv[1], "ssh", "-p", "2222", "-i", "/tmp/client-key",
-           "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes",
-           "-o", "UserKnownHostsFile=/tmp/known_hosts", "codex@127.0.0.1",
-           "codex app-server --listen stdio://"]
+container, variant, mode = sys.argv[1:]
+if mode == "hbox":
+    home = "/sandbox/.codex"
+    command = ["docker", "exec", "-i", "-w", "/sandbox/work", container,
+               "codex", "app-server", "--listen", "stdio://"]
+else:
+    home = "/home/codex/.codex"
+    command = ["docker", "exec", "-i", container, "ssh", "-p", "2222", "-i", "/tmp/client-key",
+               "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes",
+               "-o", "UserKnownHostsFile=/tmp/known_hosts", "codex@127.0.0.1",
+               "codex app-server --listen stdio://"]
 with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as client:
     responses = queue.Queue()
 
@@ -213,9 +221,18 @@ with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, te
     try:
         response = request(1, "initialize", {
             "clientInfo": {"name": "codex_image_smoke", "version": "1.0.0"}})
-        assert response["result"]["codexHome"] == "/home/codex/.codex", response
+        assert response["result"]["codexHome"] == home, response
         client.stdin.write('{"method":"initialized","params":{}}\n')
         client.stdin.flush()
+        if mode == "hbox":
+            skills = request(2, "skills/list", {"cwds": ["/sandbox/work"]})["result"]["data"][0]
+            enabled = {s["name"] for s in skills["skills"] if s["enabled"]}
+            required = {"engineering:own-it", "engineering:force-delegate", "engineering:guided-review"}
+            assert required <= enabled, ("Missing engineering skills", sorted(required - enabled), skills["errors"])
+            has_rea = any(name.split(":")[-1] == "reverse-engineer-anything" for name in enabled)
+            assert has_rea == (variant == "rea"), (variant, enabled)
+            print("PASS: enabled engineering skills in hbox:", sorted(required))
+            sys.exit(0)
         print("PASS: app-server initialize over SSH:", json.dumps(response))
         response = request(2, "command/exec", {
             "command": ["/bin/sh", "-c", "set -eu; printf command-ok > command-proof; rg -q '^command-ok$' command-proof; cat command-proof"],
@@ -223,7 +240,7 @@ with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, te
         assert response["result"]["exitCode"] == 0, response
         assert response["result"]["stdout"] == "command-ok", response
         print("PASS: app-server command execution using operator sandbox configuration")
-        if sys.argv[2] == "rea":
+        if variant == "rea":
             skills = request(3, "skills/list", {"cwds": ["/home/codex"]})["result"]["data"][0]
             assert any(s["enabled"] and s["name"].split(":")[-1] == "reverse-engineer-anything"
                        for s in skills["skills"]), ("REA skill unavailable", skills["errors"])
@@ -243,6 +260,8 @@ with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, te
             client.wait()
             raise
 PY
+}
+check_codex ssh
 
 # Guard against omitting the helper from the packaged runtime.
 ssh_command 'codex-code-mode-host --help' >/dev/null
@@ -287,6 +306,23 @@ echo 'PASS: TCP probe noise filtered, auth logs preserved, active SSH shutdown c
 
 docker rm "$container" >/dev/null
 container=""
+
+# hbox overrides the image command and starts Codex in a fresh, writable sandbox.
+container="$(docker run -d --network none --read-only --tmpfs /tmp:mode=1777 \
+    --tmpfs /sandbox:uid=1000,gid=1000,mode=700 -e HOME=/sandbox -e CODEX_HOME=/sandbox/.codex \
+    "$image_tag" sleep infinity)"
+docker exec -i "$container" bash -eu <<'BASH'
+mkdir -p /sandbox/work "$CODEX_HOME"
+printf '%s\n' '[projects."/sandbox/work"]' 'trust_level = "trusted"' > "$CODEX_HOME/config.toml"
+/usr/local/bin/codex-setup
+grep -Fxq 'trust_level = "trusted"' "$CODEX_HOME/config.toml"
+BASH
+check_codex hbox
+# Start a second app-server with the same profile, without reinstalling.
+check_codex hbox
+docker rm -f "$container" >/dev/null
+container=""
+
 # Mount the entire SSH directory read-only, as with a Kubernetes Secret/ConfigMap.
 # Create it inside Docker so its owner is root regardless of the host user's UID.
 ssh_directory_volume="$(docker volume create)"
