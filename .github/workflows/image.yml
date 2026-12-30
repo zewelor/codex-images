@@ -112,8 +112,8 @@ jobs:
           provenance: false
           outputs: type=image,push=false,oci-mediatypes=true,rewrite-timestamp=true
           cache-from: *cache_from
-          # Only export here. A native-only export would replace the index containing ARM64 layers.
-          cache-to: type=gha,mode=max,scope=codex-${{ matrix.variant }}
+          # Keep branch caches from evicting main. Only the multi-platform build includes ARM64.
+          cache-to: ${{ needs.lint.outputs.main == 'true' && format('type=gha,mode=max,scope=codex-{0}', matrix.variant) || '' }}
 
   publish:
     needs: [lint, verify]

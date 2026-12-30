@@ -6,6 +6,7 @@ FROM node:26-trixie-slim AS node
 FROM ghcr.io/astral-sh/uv:0.14.0 AS uv
 FROM ghcr.io/jdx/mise:2026.12.22 AS mise
 FROM docker:29-cli AS docker-cli
+FROM golang:1.27-trixie AS go
 
 FROM --platform=$BUILDPLATFORM debian:13-slim AS download
 
@@ -190,7 +191,7 @@ RUN useradd --create-home --uid 1000 --user-group --shell /bin/bash codex \
     && ln -s /opt/codex/codex-path/rg /usr/local/bin/rg \
     && ln -s herdr-core /usr/local/bin/hc
 
-FROM lean AS full
+FROM lean AS full-packages
 # Node needs libstdc++ and, on arm64, libatomic.
 # hadolint ignore=DL3008
 RUN apt-get update \
@@ -199,6 +200,13 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/* \
     && rm -f /var/log/apt/history.log /var/log/apt/term.log /var/log/dpkg.log /var/log/alternatives.log /var/cache/ldconfig/aux-cache
 
+# The targets arrive in linked layers after each variant has installed its packages.
+RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
+    && ln -s ../lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx \
+    && ln -s /usr/local/go/bin/go /usr/local/bin/go \
+    && ln -s /usr/local/go/bin/gofmt /usr/local/bin/gofmt
+
+FROM full-packages AS stripped-tools
 # Use the target's binutils from build-essential. Keep the unstripped files out of image layers.
 RUN --network=none --mount=type=tmpfs,target=/root \
     --mount=from=node,source=/usr/local/bin,target=/mnt/node \
@@ -207,14 +215,15 @@ RUN --network=none --mount=type=tmpfs,target=/root \
     && strip -o /usr/local/bin/mise /mnt/mise/mise \
     && node --version \
     && mise --version
-COPY --link --from=node /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/npm
-RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
-    && ln -s ../lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx
-COPY --link --from=golang:1.27-trixie /usr/local/go /usr/local/go
+
+# Keep these copies in sync with rea. Separate layers let each tool update independently.
+FROM full-packages AS full
+COPY --link --from=go /usr/local/go /usr/local/go
 COPY --link --from=docker-cli /usr/local/bin/docker /usr/local/bin/docker
 COPY --link --from=docker-cli /usr/local/libexec/docker/cli-plugins/ /usr/local/libexec/docker/cli-plugins/
-RUN ln -s /usr/local/go/bin/go /usr/local/bin/go \
-    && ln -s /usr/local/go/bin/gofmt /usr/local/bin/gofmt
+COPY --link --from=node /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/npm
+COPY --link --from=stripped-tools /usr/local/bin/node /usr/local/bin/node
+COPY --link --from=stripped-tools /usr/local/bin/mise /usr/local/bin/mise
 
 FROM download AS jadx
 WORKDIR /opt/rea
@@ -229,7 +238,8 @@ RUN set -eu; \
     echo '612097054771e7268f449b9d479bd47e7ef0901961d1515804e03f1d84e1920d  LICENSE.jadx-headless-mcp' > license.sha256; \
     sha256sum --strict -c jar.sha256 license.sha256
 
-FROM full AS rea
+# Install REA packages before adding tools so version bumps reuse the APT layer.
+FROM full-packages AS rea
 # hadolint ignore=DL3008
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
@@ -284,6 +294,14 @@ RUN mkdir -p /etc/codex/skills \
         'tool_timeout_sec = 420' \
         'env_vars = ["GHIDRA_INSTALL_DIR", "REA_JADX_MCP_JAR"]' \
         > /etc/codex/config.toml
+
+# Match the tool copies in full after installing the REA dependencies.
+COPY --link --from=go /usr/local/go /usr/local/go
+COPY --link --from=docker-cli /usr/local/bin/docker /usr/local/bin/docker
+COPY --link --from=docker-cli /usr/local/libexec/docker/cli-plugins/ /usr/local/libexec/docker/cli-plugins/
+COPY --link --from=node /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/npm
+COPY --link --from=stripped-tools /usr/local/bin/node /usr/local/bin/node
+COPY --link --from=stripped-tools /usr/local/bin/mise /usr/local/bin/mise
 
 FROM download AS engineering
 # renovate: branch=main
