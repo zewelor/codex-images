@@ -2,14 +2,14 @@
 
 All three variants include native Codex, Herdr Core, Git, GitHub CLI, Python with pip
 and venv, uv/uvx, Node.js 26 with npm/npx, jq, unzip, curl, OpenSSH client,
-Bubblewrap (`bwrap`), `just`, `mise` and GNU `time` (`/usr/bin/time`).
+Bubblewrap (`bwrap`), `just` and GNU `time` (`/usr/bin/time`).
 They run as `codex` (UID/GID `1000:1000`) with Bash and key-only Dropbear SSH
 on port `2222`.
 
 | GHCR tag | Base | Purpose |
 | --- | --- | --- |
-| `latest` | Python slim on Debian | Everyday work with prebuilt dependencies and mise for project tools |
-| `latest-full` | Same Debian base and tools as `latest` | C/C++ builds, Make, pkg-config, Cairo, Fontconfig, Go, Zsh, Docker CLI, Compose and Buildx |
+| `latest` | Python slim on Debian | Everyday work with prebuilt dependencies |
+| `latest-full` | Same Debian base and tools as `latest` | C/C++ builds, Make, pkg-config, Cairo, Fontconfig, Go, Zsh, mise, Docker CLI, Compose and Buildx |
 | `latest-rea` | `latest-full` | REA with Ghidra, JADX provider and JDK 25, Binwalk, esptool, hex viewers, ARM and RISC-V binutils |
 
 `images.json` lists each variant, its purpose and its full image reference pinned by digest.

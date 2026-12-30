@@ -185,7 +185,6 @@ RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
     && ln -s ../lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx
 
 COPY --link --from=github-cli /usr/local/bin/gh /usr/local/bin/gh
-COPY --link --from=mise /usr/local/bin/mise /usr/local/bin/mise
 COPY --link --from=codex-download /opt/codex /opt/codex
 COPY --link --from=herdr-download /usr/local/bin/herdr-core /usr/local/bin/herdr-core
 
@@ -208,6 +207,7 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/* \
     && rm -f /var/log/apt/history.log /var/log/apt/term.log /var/log/dpkg.log /var/cache/ldconfig/aux-cache
 
+COPY --link --from=mise /usr/local/bin/mise /usr/local/bin/mise
 COPY --from=golang:1.27-trixie /usr/local/go /usr/local/go
 COPY --from=docker-cli /usr/local/bin/docker /usr/local/bin/docker
 COPY --from=docker-cli /usr/local/libexec/docker/cli-plugins/ /usr/local/libexec/docker/cli-plugins/

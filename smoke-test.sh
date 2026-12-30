@@ -46,7 +46,6 @@ BASH
     echo 'PASS: REA detects Ghidra and JADX on implicit Herdr start and after stop'
 fi
 docker run --rm --network none "$image_tag" /usr/bin/time -f %e just --version
-docker run --rm --network none "$image_tag" mise --version
 
 ssh-keygen -q -t ed25519 -N '' -f "$test_dir/client"
 ssh-keygen -q -t ed25519 -N '' -f "$test_dir/untrusted"
@@ -131,6 +130,7 @@ ssh_command 'set -eu; test "$(id -u)" = 1000; codex --version; git --version; gh
 ssh_command 'if command -v kubectl; then echo "Unexpected kubectl in Codex image" >&2; exit 1; fi'
 ssh_command 'set -eu; jq --version; unzip -v; uv --version; uvx --version; uvx --from example --help >/dev/null'
 if [[ "${VARIANT:-lean}" == full || "${VARIANT:-lean}" == rea ]]; then
+    ssh_command 'mise --version'
     ssh_command "python -c 'import ctypes; ctypes.CDLL(\"libcairo.so.2\"); ctypes.CDLL(\"libfontconfig.so.1\")'"
     ssh_command 'fc-match sans-serif'
     # shellcheck disable=SC2016
