@@ -314,11 +314,12 @@ offline in a fresh hbox-style profile and checks enabled names through
 `skills/list` on two successive Codex app-server starts.
 
 `CODEX_VERSION` in the Dockerfile owns the version. CI lints the Dockerfile once
-and runs smoke tests for all three variants. The REA test runs `rea doctor`
+and runs smoke tests for all three variants on native amd64 and arm64 runners. The REA test runs `rea doctor`
 for Ghidra and JADX in Herdr terminals on first use and after the core stops.
 It checks the skill and MCP tools through the Codex app-server and verifies
 offline decompilation of a synthetic RV32 function and an Android method over SSH.
-CI also verifies builds for amd64 and arm64. The default image gets
+Each published tag points to one index containing both architectures.
+The default image gets
 `latest`, `<version>` and `<sha>`. The development image gets `latest-full`,
 `<version>-full` and `<sha>-full`. The analysis image gets
 `latest-rea`, `<version>-rea` and `<sha>-rea`.

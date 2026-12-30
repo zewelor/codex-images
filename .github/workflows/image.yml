@@ -31,9 +31,10 @@ jobs:
     timeout-minutes: 10
     outputs:
       main: ${{ steps.ref.outputs.main }}
+      version: ${{ steps.get_version.outputs.version }}
       images: ${{ steps.images.outputs.images }}
     steps:
-      # List variants in preference order. Add one publish output per name.
+      # Each variant has a matching native job, two push digests and one published index.
       - name: Define the build matrix and image descriptions
         id: images
         env:
@@ -62,88 +63,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - uses: hadolint/hadolint-action@06be81baf89a55ffd0e24b8f04a4185738dd3387 # v3.5.0
-        with:
-          dockerfile: Dockerfile
-          ignore: DL3018
-      - uses: immanuwell/dockerfile-roast@daba90b6bec643fa7eaeb33553ccf9c130cef1e9 # 1.12.0
-        with:
-          files: Dockerfile
-
-  verify:
-    needs: lint
-    runs-on: ubuntu-latest
-    timeout-minutes: 360
-    strategy:
-      fail-fast: false
-      matrix: &variants
-        variant: ${{ fromJSON(needs.lint.outputs.images).*.name }}
-    env:
-      VARIANT: ${{ matrix.variant }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4
-        with:
-          cache-image: false
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
-      - name: Build local test image
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
-        with:
-          context: .
-          pull: true
-          load: true
-          tags: codex:test
-          build-args: VARIANT=${{ matrix.variant }}
-          secrets: &build_secrets |
-            github_token=${{ github.token }}
-          cache-from: &cache_from ${{ (github.event_name != 'workflow_dispatch' || inputs.use_cache) && format('type=gha,scope=codex-{0}', matrix.variant) || '' }}
-      - name: Run smoke test
-        run: ./smoke-test.sh codex:test
-      - name: Verify multi-platform build
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
-        with:
-          context: .
-          pull: true
-          build-args: VARIANT=${{ matrix.variant }}
-          secrets: *build_secrets
-          platforms: linux/amd64,linux/arm64
-          provenance: false
-          outputs: type=image,push=false,oci-mediatypes=true,rewrite-timestamp=true
-          cache-from: *cache_from
-          # Keep branch caches from evicting main. Only the multi-platform build includes ARM64.
-          cache-to: ${{ needs.lint.outputs.main == 'true' && format('type=gha,mode=max,scope=codex-{0}', matrix.variant) || '' }}
-
-  publish:
-    needs: [lint, verify]
-    # Empty matrix outputs are skipped. Keep each pushed index under its own key.
-    outputs:
-      lean: ${{ matrix.variant == 'lean' && steps.docker_build.outputs.digest || '' }}
-      full: ${{ matrix.variant == 'full' && steps.docker_build.outputs.digest || '' }}
-      rea: ${{ matrix.variant == 'rea' && steps.docker_build.outputs.digest || '' }}
-    if: >-
-      needs.lint.outputs.main == 'true' &&
-      ((github.event_name == 'push' && !github.event.deleted) ||
-       github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
-    runs-on: ubuntu-latest
-    timeout-minutes: 360
-    strategy:
-      max-parallel: 1
-      fail-fast: false
-      matrix: *variants
-    env:
-      TAG_SUFFIX: ${{ matrix.variant != 'lean' && format('-{0}', matrix.variant) || '' }}
-    permissions:
-      contents: read
-      packages: write
-      attestations: write
-      id-token: write
-    steps:
-      - name: checkout code
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
       - name: Read Codex version
         id: get_version
         shell: bash
@@ -152,25 +71,115 @@ jobs:
           version=$(grep '^ARG CODEX_VERSION=' Dockerfile | cut -d= -f2)
           test -n "$version"
           echo "version=$version" >> "$GITHUB_OUTPUT"
-      - name: Docker meta
-        id: meta
-        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6
+      - uses: hadolint/hadolint-action@06be81baf89a55ffd0e24b8f04a4185738dd3387 # v3.5.0
         with:
-          images: ${{ env.IMAGE_REPOSITORY }}
-          tags: |
-            type=sha,format=long,prefix=
-            type=raw,value=${{ steps.get_version.outputs.version }}
-          flavor: |
-            latest=true
-            suffix=${{ env.TAG_SUFFIX }},onlatest=true
-      - name: Set up QEMU
-        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4
+          dockerfile: Dockerfile
+          ignore: DL3018
+      - uses: immanuwell/dockerfile-roast@daba90b6bec643fa7eaeb33553ccf9c130cef1e9 # 1.12.0
         with:
-          # Disable binfmt cache for parallel full rebuilds to avoid cache-key races.
-          cache-image: false
+          files: Dockerfile
+
+  # Native job IDs are the variant names used by the shared steps and verify checks.
+  lean:
+    needs: lint
+    strategy: &architectures
+      fail-fast: false
+      matrix:
+        arch: &arches [amd64, arm64]
+    runs-on: &runner ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
+    timeout-minutes: 360
+    outputs: &tested
+      amd64: ${{ matrix.arch == 'amd64' && steps.smoke.outcome || '' }}
+      arm64: ${{ matrix.arch == 'arm64' && steps.smoke.outcome || '' }}
+    steps: &native_steps
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+      - name: Build local test image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        with:
+          context: .
+          pull: true
+          load: true
+          tags: codex:test
+          platforms: linux/${{ matrix.arch }}
+          build-args: VARIANT=${{ github.job }}
+          secrets: &build_secrets |
+            github_token=${{ github.token }}
+          cache-from: ${{ (github.event_name != 'workflow_dispatch' || inputs.use_cache) && format('type=gha,scope=codex-{0}-{1}', github.job, matrix.arch) || '' }}
+          cache-to: ${{ needs.lint.outputs.main == 'true' && format('type=gha,mode=max,scope=codex-{0}-{1}', github.job, matrix.arch) || '' }}
+      - name: Run smoke test
+        id: smoke
+        env:
+          VARIANT: ${{ github.job }}
+        run: ./smoke-test.sh codex:test
+
+  full:
+    needs: lint
+    strategy: *architectures
+    runs-on: *runner
+    timeout-minutes: 360
+    outputs: *tested
+    steps: *native_steps
+
+  rea:
+    needs: lint
+    strategy: *architectures
+    runs-on: *runner
+    timeout-minutes: 360
+    outputs: *tested
+    steps: *native_steps
+
+  verify:
+    needs: [lint, lean, full, rea]
+    if: always() && needs.lint.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix: &variants
+        variant: &names ${{ fromJSON(needs.lint.outputs.images).*.name }}
+    steps:
+      - name: Require both native smoke tests
+        env:
+          RESULT: ${{ needs[matrix.variant].result }}
+          AMD64: ${{ needs[matrix.variant].outputs.amd64 }}
+          ARM64: ${{ needs[matrix.variant].outputs.arm64 }}
+        run: test "$RESULT/$AMD64/$ARM64" = success/success/success
+
+  push:
+    needs: [lint, verify]
+    if: >-
+      needs.lint.outputs.main == 'true' &&
+      ((github.event_name == 'push' && !github.event.deleted) ||
+       github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+    runs-on: *runner
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: *names
+        arch: *arches
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      lean_amd64: ${{ matrix.variant == 'lean' && matrix.arch == 'amd64' && steps.build.outputs.digest || '' }}
+      lean_arm64: ${{ matrix.variant == 'lean' && matrix.arch == 'arm64' && steps.build.outputs.digest || '' }}
+      full_amd64: ${{ matrix.variant == 'full' && matrix.arch == 'amd64' && steps.build.outputs.digest || '' }}
+      full_arm64: ${{ matrix.variant == 'full' && matrix.arch == 'arm64' && steps.build.outputs.digest || '' }}
+      rea_amd64: ${{ matrix.variant == 'rea' && matrix.arch == 'amd64' && steps.build.outputs.digest || '' }}
+      rea_arm64: ${{ matrix.variant == 'rea' && matrix.arch == 'arm64' && steps.build.outputs.digest || '' }}
+    steps:
+      - name: checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
-      - name: Login to GitHub Container Registry
+      - &login
+        name: Login to GitHub Container Registry
         uses: nick-fields/retry@ad984534de44a9489a53aefd81eb77f87c70dc60 # v4
         env:
           GHCR_USERNAME: ${{ github.repository_owner }}
@@ -180,7 +189,8 @@ jobs:
           max_attempts: 3
           command: |
             printf '%s\n' "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USERNAME" --password-stdin
-      - name: Check current main for publication
+      - &fresh
+        name: Check current main for publication
         id: main-tip
         env:
           GH_TOKEN: ${{ github.token }}
@@ -198,31 +208,79 @@ jobs:
             echo "::error::Commit ${GITHUB_SHA} is behind refs/heads/main (${main_sha}); start a manual workflow_dispatch run on main (or wait for the weekly rebuild) to recover publication."
             exit 1
           fi
-      - name: Build and push
+      - name: Push native image by digest
         if: ${{ steps.main-tip.outputs.current == 'true' }}
-        id: docker_build
+        id: build
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
         with:
+          context: .
           pull: true
-          # Provenance is published separately via actions/attest-build-provenance below.
+          platforms: linux/${{ matrix.arch }}
           provenance: false
-          outputs: type=image,push=true,oci-mediatypes=true,rewrite-timestamp=true
-          context: ./
+          outputs: type=image,name=${{ env.IMAGE_REPOSITORY }},push-by-digest=true,name-canonical=true,push=true,oci-mediatypes=true,rewrite-timestamp=true
           build-args: VARIANT=${{ matrix.variant }}
           secrets: *build_secrets
-          cache-from: *cache_from
-          platforms: linux/amd64,linux/arm64
-          # Keep the source link and version in the image. Revision stays in the SHA tag and provenance.
+          cache-from: ${{ (github.event_name != 'workflow_dispatch' || inputs.use_cache) && format('type=gha,scope=codex-{0}-{1}', matrix.variant, matrix.arch) || '' }}
           labels: |
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
-            org.opencontainers.image.version=${{ steps.get_version.outputs.version }}
-          tags: ${{ steps.meta.outputs.tags }}
+            org.opencontainers.image.version=${{ needs.lint.outputs.version }}
+
+  publish:
+    needs: [lint, push]
+    # Empty matrix outputs are skipped. Keep each pushed index under its own key.
+    outputs:
+      lean: ${{ matrix.variant == 'lean' && steps.index.outputs.digest || '' }}
+      full: ${{ matrix.variant == 'full' && steps.index.outputs.digest || '' }}
+      rea: ${{ matrix.variant == 'rea' && steps.index.outputs.digest || '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      max-parallel: 1
+      fail-fast: false
+      matrix: *variants
+    env:
+      TAG_SUFFIX: ${{ matrix.variant != 'lean' && format('-{0}', matrix.variant) || '' }}
+    permissions:
+      contents: read
+      packages: write
+      attestations: write
+      id-token: write
+    steps:
+      - name: Docker meta
+        id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6
+        with:
+          images: ${{ env.IMAGE_REPOSITORY }}
+          tags: |
+            type=sha,format=long,prefix=
+            type=raw,value=${{ needs.lint.outputs.version }}
+          flavor: |
+            latest=true
+            suffix=${{ env.TAG_SUFFIX }},onlatest=true
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+      - *login
+      - *fresh
+      - name: Publish the two native manifests as one index
+        if: ${{ steps.main-tip.outputs.current == 'true' }}
+        id: index
+        env:
+          TAGS: ${{ steps.meta.outputs.tags }}
+          AMD64: ${{ needs.push.outputs[format('{0}_amd64', matrix.variant)] }}
+          ARM64: ${{ needs.push.outputs[format('{0}_arm64', matrix.variant)] }}
+        run: |
+          set -euo pipefail
+          tags=()
+          while IFS= read -r tag; do tags+=(--tag "$tag"); done <<< "$TAGS"
+          docker buildx imagetools create "${tags[@]}" --metadata-file index.json \
+            "$IMAGE_REPOSITORY@${AMD64:?}" "$IMAGE_REPOSITORY@${ARM64:?}"
+          digest=$(jq -er '."containerimage.descriptor".digest' index.json)
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
       - name: Generate build attestation
         if: ${{ steps.main-tip.outputs.current == 'true' }}
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4
         with:
           subject-name: ${{ env.IMAGE_REPOSITORY }}
-          subject-digest: ${{ steps.docker_build.outputs.digest }}
+          subject-digest: ${{ steps.index.outputs.digest }}
           push-to-registry: true
 
   # Reserve releases/latest/download/images.json for completed publications.
