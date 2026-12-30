@@ -12,7 +12,10 @@ on port `2222`.
 | `latest-full` | Same Debian base and tools as `latest` | Node.js 26 with npm/npx, C/C++ builds, Make, pkg-config, Cairo, Fontconfig, Go, Zsh, mise, Docker CLI, Compose and Buildx |
 | `latest-rea` | `latest-full` | REA with Ghidra, JADX provider and JDK 25, Binwalk, esptool, hex viewers, ARM and RISC-V binutils |
 
-`images.json` lists each variant, its purpose and its full image reference pinned by digest.
+[images.json](https://raw.githubusercontent.com/zewelor/codex-images/catalog/images.json)
+on the `catalog` branch lists each variant, its purpose and its multi-platform
+image digest. The workflow updates the file only after all published images
+are publicly readable. Use the digest to select an exact build.
 
 The full build extends the lean stage with development packages, Go from the
 official Go image, and the Docker client and plugins from the Docker CLI image.
@@ -314,12 +317,13 @@ offline in a fresh hbox-style profile and checks enabled names through
 `skills/list` on two successive Codex app-server starts.
 
 `CODEX_VERSION` in the Dockerfile owns the version. CI lints the Dockerfile once
-and runs smoke tests for all three variants on native amd64 and arm64 runners. The REA test runs `rea doctor`
+and runs smoke tests for all three variants on native amd64 and arm64 runners.
+The REA test runs `rea doctor`
 for Ghidra and JADX in Herdr terminals on first use and after the core stops.
 It checks the skill and MCP tools through the Codex app-server and verifies
 offline decompilation of a synthetic RV32 function and an Android method over SSH.
 Each published tag points to one index containing both architectures.
-The default image gets
-`latest`, `<version>` and `<sha>`. The development image gets `latest-full`,
-`<version>-full` and `<sha>-full`. The analysis image gets
-`latest-rea`, `<version>-rea` and `<sha>-rea`.
+New builds update only `latest`, `latest-full` and `latest-rea`. Existing version
+and commit tags stay in place. Use [hbox v0.15.0](https://github.com/zewelor/hbox/releases/tag/v0.15.0)
+or newer. Earlier clients look for the catalog in GitHub Releases and require
+Node.js for first login, which the lean image no longer includes.
