@@ -1,3 +1,15 @@
+# Image descriptions for hbox
+
+When adding or removing a variant, language, runtime or toolchain, update
+the affected `description` entries in the build matrix in
+[image.yml](.github/workflows/image.yml) and the [README](README.md)
+variant overview in the same change. The workflow publishes these
+descriptions in `images.json` for hbox.
+
+Keep descriptions short and explain when to choose each variant. Check
+inherited capabilities against the [Dockerfile](Dockerfile). For derived
+variants, name the base variant and describe the extra capabilities.
+
 # Delivering changes
 
 GitHub [requires checks on `main`](https://github.com/zewelor/codex-images/rules/30620710).
