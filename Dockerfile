@@ -169,23 +169,19 @@ FROM python:3-slim-trixie AS lean
 
 # Package versions intentionally track Debian updates.
 # Copied Node needs libstdc++ and, on arm64, libatomic.
-# Drop install logs and the regenerable ldconfig aux-cache for stable rebuilds.
+# Install logs, including update-alternatives, contain wall-clock times even with SOURCE_DATE_EPOCH.
 # hadolint ignore=DL3008
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         bubblewrap ca-certificates curl dropbear-bin git jq just libatomic1 libstdc++6 openssh-client time unzip \
     && rm -rf /var/lib/apt/lists/* \
-    && rm -f /var/log/apt/history.log /var/log/apt/term.log /var/log/dpkg.log /var/cache/ldconfig/aux-cache
+    && rm -f /var/log/apt/history.log /var/log/apt/term.log /var/log/dpkg.log /var/log/alternatives.log /var/cache/ldconfig/aux-cache
 
-COPY --from=uv /uv /uvx /usr/local/bin/
-COPY --from=node /usr/local/bin/node /usr/local/bin/node
-COPY --from=node /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/npm
+COPY --link --from=uv /uv /uvx /usr/local/bin/
+COPY --link --from=node /usr/local/bin/node /usr/local/bin/node
+COPY --link --from=node /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/npm
 RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
     && ln -s ../lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx
-
-COPY --link --from=github-cli /usr/local/bin/gh /usr/local/bin/gh
-COPY --link --from=codex-download /opt/codex /opt/codex
-COPY --link --from=herdr-download /usr/local/bin/herdr-core /usr/local/bin/herdr-core
 
 # Pass the build epoch through to useradd for a stable shadow entry.
 ARG SOURCE_DATE_EPOCH
@@ -204,11 +200,11 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         build-essential fontconfig libcairo2 libffi-dev libssl-dev pkg-config procps zlib1g-dev zsh \
     && rm -rf /var/lib/apt/lists/* \
-    && rm -f /var/log/apt/history.log /var/log/apt/term.log /var/log/dpkg.log /var/cache/ldconfig/aux-cache
+    && rm -f /var/log/apt/history.log /var/log/apt/term.log /var/log/dpkg.log /var/log/alternatives.log /var/cache/ldconfig/aux-cache
 
-COPY --from=golang:1.27-trixie /usr/local/go /usr/local/go
-COPY --from=docker-cli /usr/local/bin/docker /usr/local/bin/docker
-COPY --from=docker-cli /usr/local/libexec/docker/cli-plugins/ /usr/local/libexec/docker/cli-plugins/
+COPY --link --from=golang:1.27-trixie /usr/local/go /usr/local/go
+COPY --link --from=docker-cli /usr/local/bin/docker /usr/local/bin/docker
+COPY --link --from=docker-cli /usr/local/libexec/docker/cli-plugins/ /usr/local/libexec/docker/cli-plugins/
 RUN ln -s /usr/local/go/bin/go /usr/local/bin/go \
     && ln -s /usr/local/go/bin/gofmt /usr/local/bin/gofmt
 
@@ -232,7 +228,10 @@ RUN apt-get update \
         7zip binutils-arm-none-eabi binutils-riscv64-linux-gnu binwalk bsdextrautils \
         esptool file hexedit hexyl openjdk-25-jdk-headless vbindiff xxd \
     && rm -rf /usr/lib/jvm/java-25-openjdk-*/jmods /var/lib/apt/lists/* \
-    && rm -f /var/log/apt/history.log /var/log/apt/term.log /var/log/dpkg.log /var/cache/ldconfig/aux-cache
+    && rm -f /var/log/apt/history.log /var/log/apt/term.log /var/log/dpkg.log /var/log/alternatives.log /var/cache/ldconfig/aux-cache
+COPY --link --from=ghidra-runtime /opt/ghidra /opt/ghidra
+COPY --link --from=decompiler /out/ /opt/ghidra/Ghidra/Features/Decompiler/os/
+COPY --link --from=jadx /opt/rea/jadx-headless-mcp.jar /opt/rea/LICENSE.jadx-headless-mcp /opt/rea/
 # Keep analysis libraries separate from project and system Python packages.
 # renovate: datasource=pypi depName=pyelftools
 ARG PYELFTOOLS_VERSION=0.33
@@ -252,10 +251,7 @@ RUN uv venv --no-cache --python /usr/local/bin/python /opt/rea-python \
         "capstone==$CAPSTONE_VERSION" "scapy==$SCAPY_VERSION" "bleak==$BLEAK_VERSION" \
     && printf '%s\n' '#!/bin/sh' 'exec /opt/rea-python/bin/python "$@"' > /usr/local/bin/rea-python \
     && chmod +x /usr/local/bin/rea-python
-COPY --from=ghidra-runtime /opt/ghidra /opt/ghidra
-COPY --from=decompiler /out/ /opt/ghidra/Ghidra/Features/Decompiler/os/
-COPY --from=rea-cli /opt/rea /opt/rea
-COPY --from=jadx /opt/rea/jadx-headless-mcp.jar /opt/rea/LICENSE.jadx-headless-mcp /opt/rea/
+COPY --link --from=rea-cli /opt/rea /opt/rea
 
 ENV GHIDRA_INSTALL_DIR=/opt/ghidra \
     REA_JADX_MCP_JAR=/opt/rea/jadx-headless-mcp.jar
@@ -292,6 +288,10 @@ RUN --network=none set -eu; \
     jq '.plugins |= map(select(.name == "engineering"))' "/tmp/skills/$catalog" > "$catalog"
 
 FROM ${VARIANT} AS runtime
+# Keep frequent CLI releases after the expensive layers of every variant.
+COPY --link --from=github-cli /usr/local/bin/gh /usr/local/bin/gh
+COPY --link --from=herdr-download /usr/local/bin/herdr-core /usr/local/bin/herdr-core
+COPY --link --from=codex-download /opt/codex /opt/codex
 COPY --link --from=engineering /opt/marketplace /opt/marketplace
 COPY --chmod=755 codex-setup.sh /usr/local/bin/codex-setup
 COPY --chmod=755 dropbear-entrypoint.sh /usr/local/bin/dropbear-entrypoint
