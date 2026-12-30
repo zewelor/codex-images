@@ -31,12 +31,14 @@ wrapper forwards shutdown signals and drains logs before returning the server st
 
 ## Automatic updates
 
-[Renovate](.github/renovate.json) groups Dockerfile updates for Codex, Herdr Core,
-GitHub CLI, REA, Python packages and base images into one branch. Ghidra and
-the JADX bridge follow the installed REA release. Renovate opens branches on
-the 1st–2nd and 15th–16th of each month in
-Europe/Lisbon. Existing branches can be updated and automerged outside those
-windows once checks pass. The repository's seven-day release-age delay applies.
+[Renovate](.github/renovate.json) opens update branches on Mondays
+(Europe/Lisbon). Codex gets its own branch so a failed update elsewhere
+doesn't block it. All other tracked dependencies, including GitHub Actions
+and base images, share one branch. Ghidra and the JADX bridge follow the
+installed REA release.
+
+The seven-day release-age delay still applies. Renovate can update existing
+branches and automerge them after checks pass on any day.
 
 The [image workflow](.github/workflows/image.yml) verifies all three variants
 on pull requests and Renovate pushes. Pushes to `main`, weekly rebuilds and

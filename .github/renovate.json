@@ -24,18 +24,18 @@
       ],
       "automerge": true,
       "automergeType": "branch",
-      "platformAutomerge": false
+      "platformAutomerge": false,
+      "schedule": [
+        "* * * * 1"
+      ]
     },
     {
-      "description": "Batch all Codex image dependency updates on the 1st–2nd and 15th–16th of each month",
-      "matchFileNames": [
-        "Dockerfile"
+      "description": "Keep Codex independent of the weekly dependency batch",
+      "matchDepNames": [
+        "!openai/codex"
       ],
-      "groupName": "codex image dependencies",
-      "separateMajorMinor": false,
-      "schedule": [
-        "* * 1-2,15-16 * *"
-      ]
+      "groupName": "weekly dependencies",
+      "separateMajorMinor": false
     },
     {
       "matchPackageNames": [
