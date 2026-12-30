@@ -324,5 +324,6 @@ It checks the skill and MCP tools through the Codex app-server and verifies
 offline decompilation of a synthetic RV32 function and an Android method over SSH.
 Each published tag points to one index containing both architectures.
 New builds update only `latest`, `latest-full` and `latest-rea`. Existing version
-and commit tags stay in place. Older hbox clients that read the last GitHub
-Release keep using that snapshot until they switch to the branch catalog.
+and commit tags stay in place. Use [hbox v0.15.0](https://github.com/zewelor/hbox/releases/tag/v0.15.0)
+or newer. Earlier clients look for the catalog in GitHub Releases and require
+Node.js for first login, which the lean image no longer includes.
