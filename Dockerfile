@@ -4,6 +4,7 @@ ARG VARIANT=lean
 
 FROM node:26-trixie-slim AS node
 FROM ghcr.io/astral-sh/uv:0.14.0 AS uv
+FROM ghcr.io/jdx/mise:2026.12.22 AS mise
 FROM docker:29-cli AS docker-cli
 
 FROM --platform=$BUILDPLATFORM debian:13-slim AS download
@@ -184,6 +185,7 @@ RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
     && ln -s ../lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx
 
 COPY --link --from=github-cli /usr/local/bin/gh /usr/local/bin/gh
+COPY --link --from=mise /usr/local/bin/mise /usr/local/bin/mise
 COPY --link --from=codex-download /opt/codex /opt/codex
 COPY --link --from=herdr-download /usr/local/bin/herdr-core /usr/local/bin/herdr-core
 

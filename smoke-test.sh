@@ -46,6 +46,7 @@ BASH
     echo 'PASS: REA detects Ghidra and JADX on implicit Herdr start and after stop'
 fi
 docker run --rm --network none "$image_tag" /usr/bin/time -f %e just --version
+docker run --rm --network none "$image_tag" mise --version
 
 ssh-keygen -q -t ed25519 -N '' -f "$test_dir/client"
 ssh-keygen -q -t ed25519 -N '' -f "$test_dir/untrusted"
