@@ -9,7 +9,7 @@ on port `2222`.
 | GHCR tag | Base | Purpose |
 | --- | --- | --- |
 | `latest` | Python slim on Debian | Everyday work with prebuilt dependencies |
-| `latest-full` | Same Debian base and tools as `latest` | C/C++ builds, Make, pkg-config, Cairo, Fontconfig, Go, Docker CLI, Compose and Buildx |
+| `latest-full` | Same Debian base and tools as `latest` | C/C++ builds, Make, pkg-config, Cairo, Fontconfig, Go, Zsh, Docker CLI, Compose and Buildx |
 | `latest-rea` | `latest-full` | REA with Ghidra, JADX provider and JDK 25, Binwalk, esptool, hex viewers, ARM and RISC-V binutils |
 
 `images.json` lists each variant, its purpose and its full image reference pinned by digest.
@@ -174,7 +174,8 @@ and cross-binutils, follow APT when their installation layers rebuild.
   for shell `PATH` access. Do not install a second ripgrep from Debian.
 - Install Debian's `bubblewrap` so Codex finds `/usr/bin/bwrap` on `PATH`.
   Keep `codex-resources/bwrap` as a fallback and `codex-resources/zsh/bin/zsh`
-  for internal execution. SSH login uses Bash from the base image.
+  for internal execution. The `full` and `rea` variants also install Debian's
+  `zsh` on `PATH`; SSH login still uses Bash from the base image.
 - `codex-code-mode-host` embeds V8; it needs no separate JavaScript installation.
 - In all variants, copy the Node binary and npm from the official Node slim image; expose npm
   and npx in `PATH` for JavaScript projects and local MCP servers launched by npx.

@@ -133,12 +133,13 @@ if [[ "${VARIANT:-lean}" == full || "${VARIANT:-lean}" == rea ]]; then
     ssh_command "python -c 'import ctypes; ctypes.CDLL(\"libcairo.so.2\"); ctypes.CDLL(\"libfontconfig.so.1\")'"
     ssh_command 'fc-match sans-serif'
     # shellcheck disable=SC2016
-    ssh_command 'set -eu; gcc --version; g++ --version; make --version; pkg-config --version; go version; docker --version; docker compose version; docker buildx version; test "$(id -G)" = 1000'
+    ssh_command 'set -eu; gcc --version; g++ --version; make --version; pkg-config --version; go version; docker --version; docker compose version; docker buildx version; zsh --version; test "$(zsh -fc "print -r -- zsh-ok")" = zsh-ok; test "$(id -G)" = 1000'
     if [[ "${VARIANT:-lean}" == full ]]; then
         ssh_command 'if command -v javac; then echo "Unexpected javac in full image" >&2; exit 1; fi'
     fi
 else
     ssh_command 'if command -v gcc; then echo "Unexpected compiler in lean image" >&2; exit 1; fi'
+    ssh_command 'if command -v zsh; then echo "Unexpected zsh in lean image" >&2; exit 1; fi'
 fi
 
 # shellcheck disable=SC2016
