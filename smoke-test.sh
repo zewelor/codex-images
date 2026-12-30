@@ -126,10 +126,22 @@ docker exec "$container" /bin/bash -c 'for attempt in 1 2 3; do exec 3<>/dev/tcp
 ssh_command 'set -eu; test -n "${BASH_VERSION:-}"; test "$SHELL" = /bin/bash; bash --version'
 # Expand these expressions inside the remote shell.
 # shellcheck disable=SC2016
-ssh_command 'set -eu; test "$(id -u)" = 1000; codex --version; git --version; gh --version; python --version; python3 --version; python -m pip --version; curl --version; node --version; npm --version; npx --version'
+ssh_command 'set -eu; test "$(id -u)" = 1000; codex --version; git --version; gh --version; python --version; python3 --version; python -m pip --version; curl --version'
 ssh_command 'if command -v kubectl; then echo "Unexpected kubectl in Codex image" >&2; exit 1; fi'
 ssh_command 'set -eu; jq --version; unzip -v; uv --version; uvx --version; uvx --from example --help >/dev/null'
 if [[ "${VARIANT:-lean}" == full || "${VARIANT:-lean}" == rea ]]; then
+    ssh_command 'set -eu; mise --version; node --version; npm --version; npx --version'
+    # Install and run a local CLI without registry access, as the SSH user.
+    # shellcheck disable=SC2016
+    ssh_command 'set -eu
+        mkdir -p ~/npm-smoke/local-package
+        cd ~/npm-smoke
+        printf "%s\n" "{\"name\":\"npm-smoke-project\",\"version\":\"1.0.0\",\"private\":true}" > package.json
+        printf "%s\n" "{\"name\":\"npm-smoke-cli\",\"version\":\"1.0.0\",\"bin\":{\"npm-smoke\":\"cli.js\"}}" > local-package/package.json
+        printf "%s\n" "#!/usr/bin/env node" "require(\"node:assert/strict\").equal(process.getuid(), 1000); console.log(\"NPM_SMOKE_OK\");" > local-package/cli.js
+        npm install --offline --ignore-scripts --no-audit --no-fund ./local-package
+        test "$(npx --offline --no -- npm-smoke)" = NPM_SMOKE_OK
+        echo "PASS: npm local install and npx execution over SSH as UID 1000"'
     ssh_command "python -c 'import ctypes; ctypes.CDLL(\"libcairo.so.2\"); ctypes.CDLL(\"libfontconfig.so.1\")'"
     ssh_command 'fc-match sans-serif'
     # shellcheck disable=SC2016
@@ -138,6 +150,8 @@ if [[ "${VARIANT:-lean}" == full || "${VARIANT:-lean}" == rea ]]; then
         ssh_command 'if command -v javac; then echo "Unexpected javac in full image" >&2; exit 1; fi'
     fi
 else
+    # shellcheck disable=SC2016
+    ssh_command 'for tool in node npm npx; do if command -v "$tool"; then echo "Unexpected $tool in lean" >&2; exit 1; fi; done'
     ssh_command 'if command -v gcc; then echo "Unexpected compiler in lean image" >&2; exit 1; fi'
     ssh_command 'if command -v zsh; then echo "Unexpected zsh in lean image" >&2; exit 1; fi'
 fi
@@ -157,17 +171,6 @@ ssh_command 'hc kill codex-smoke'
 echo 'PASS: Herdr Core terminal remains available after reconnecting over SSH'
 
 ssh_command 'set -eu; python -m venv /tmp/python-venv; /tmp/python-venv/bin/python -m pip --version'
-# Install and run a local CLI without registry access, as the SSH user.
-# shellcheck disable=SC2016
-ssh_command 'set -eu
-    mkdir -p ~/npm-smoke/local-package
-    cd ~/npm-smoke
-    printf "%s\n" "{\"name\":\"npm-smoke-project\",\"version\":\"1.0.0\",\"private\":true}" > package.json
-    printf "%s\n" "{\"name\":\"npm-smoke-cli\",\"version\":\"1.0.0\",\"bin\":{\"npm-smoke\":\"cli.js\"}}" > local-package/package.json
-    printf "%s\n" "#!/usr/bin/env node" "require(\"node:assert/strict\").equal(process.getuid(), 1000); console.log(\"NPM_SMOKE_OK\");" > local-package/cli.js
-    npm install --offline --ignore-scripts --no-audit --no-fund ./local-package
-    test "$(npx --offline --no -- npm-smoke)" = NPM_SMOKE_OK
-    echo "PASS: npm local install and npx execution over SSH as UID 1000"'
 ssh_command 'set -eu; printf persisted > ~/project.txt; printf persisted > ~/.codex/smoke-state'
 # The test container supplies isolation; operator configuration selects that mode.
 ssh_command "printf '%s\n' 'sandbox_mode = \"danger-full-access\"' 'approval_policy = \"on-request\"' > ~/.codex/config.toml"
