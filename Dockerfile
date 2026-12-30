@@ -281,7 +281,19 @@ RUN mkdir -p /etc/codex/skills \
         'env_vars = ["GHIDRA_INSTALL_DIR", "REA_JADX_MCP_JAR"]' \
         > /etc/codex/config.toml
 
+FROM download AS engineering
+# renovate: branch=main
+ADD https://github.com/zewelor/agents-skills.git#10315329c9d266175df2c2d6b788063399de8072 /tmp/skills
+WORKDIR /opt/marketplace
+RUN --network=none set -eu; \
+    catalog=.agents/plugins/marketplace.json; \
+    mkdir -p .agents/plugins plugins; \
+    cp -R /tmp/skills/plugins/engineering plugins/; \
+    jq '.plugins |= map(select(.name == "engineering"))' "/tmp/skills/$catalog" > "$catalog"
+
 FROM ${VARIANT} AS runtime
+COPY --link --from=engineering /opt/marketplace /opt/marketplace
+COPY --chmod=755 codex-setup.sh /usr/local/bin/codex-setup
 COPY --chmod=755 dropbear-entrypoint.sh /usr/local/bin/dropbear-entrypoint
 COPY --chmod=755 entrypoint.sh /usr/local/bin/codex-entrypoint
 

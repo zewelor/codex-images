@@ -29,6 +29,34 @@ Connection logs omit TCP connect/disconnect noise before authentication. Success
 logins, authentication failures and server errors remain on stderr. The Bash/sed
 wrapper forwards shutdown signals and drains logs before returning the server status.
 
+## Engineering plugin in a fresh Codex profile
+
+All three images include an offline marketplace at `/opt/marketplace`. The
+[Dockerfile](Dockerfile) pins a public [agents-skills](https://github.com/zewelor/agents-skills)
+commit in a Git `ADD` instruction. The catalog lists only
+`engineering@zewelor`. The complete plugin includes its skill references,
+agent metadata and MCP configuration. Its DeepWiki and GitHub Grep services
+still need network access.
+
+To enable names such as `engineering:own-it`, run the image's
+[setup script](codex-setup.sh) once for a fresh profile as the Codex user
+with the same writable `CODEX_HOME`.
+
+```bash
+/usr/local/bin/codex-setup
+```
+
+The script registers the local marketplace and installs the plugin offline.
+It takes no arguments and works from any directory. The caller decides when
+to initialize a profile. Skip setup for existing profiles to preserve user
+settings.
+
+hbox overrides the image command. For a fresh profile, hbox must run
+`/usr/local/bin/codex-setup` with `HOME=/sandbox` and `CODEX_HOME=/sandbox/.codex`
+after trusting `/sandbox/work` and before authentication and agent startup.
+If either installation step fails, the script returns a nonzero status and
+hbox must stop before launching Codex.
+
 ## Automatic updates
 
 [Renovate](.github/renovate.json) opens update branches on Mondays
@@ -37,7 +65,12 @@ doesn't block it. All other tracked dependencies, including GitHub Actions
 and base images, share one branch. Ghidra and the JADX bridge follow the
 installed REA release.
 
-The seven-day release-age delay still applies. Renovate can update existing
+On Mondays Renovate also checks the tip of `zewelor/agents-skills` on `main`
+and updates the pinned commit in the weekly batch. This dependency skips the
+seven-day delay because frequent commits would keep resetting it. The image
+build picks up the new plugin after merge. Existing profiles keep their settings.
+
+Other dependencies retain the seven-day release-age policy. Renovate can update existing
 branches and automerge them after checks pass on any day.
 
 The [image workflow](.github/workflows/image.yml) verifies all three variants
@@ -272,6 +305,10 @@ npx as UID 1000, without registry access.
 It checks access to the synthetic MCP credential in a Herdr Core terminal and
 verifies that a terminal stays available after reconnecting over SSH. Test
 resources are cleaned up.
+
+For each variant, smoke also bypasses the image command, installs the plugin
+offline in a fresh hbox-style profile and checks enabled names through
+`skills/list` on two successive Codex app-server starts.
 
 `CODEX_VERSION` in the Dockerfile owns the version. CI lints the Dockerfile once
 and runs smoke tests for all three variants. The REA test runs `rea doctor`
