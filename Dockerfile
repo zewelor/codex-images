@@ -169,20 +169,15 @@ RUN set -eu; \
 FROM python:3-slim-trixie AS lean
 
 # Package versions intentionally track Debian updates.
-# Copied Node needs libstdc++ and, on arm64, libatomic.
 # Drop install logs and the regenerable ldconfig aux-cache for stable rebuilds.
 # hadolint ignore=DL3008
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
-        bubblewrap ca-certificates curl dropbear-bin git jq just libatomic1 libstdc++6 openssh-client time unzip \
+        bubblewrap ca-certificates curl dropbear-bin git jq just openssh-client time unzip \
     && rm -rf /var/lib/apt/lists/* \
     && rm -f /var/log/apt/history.log /var/log/apt/term.log /var/log/dpkg.log /var/cache/ldconfig/aux-cache
 
 COPY --from=uv /uv /uvx /usr/local/bin/
-COPY --from=node /usr/local/bin/node /usr/local/bin/node
-COPY --from=node /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/npm
-RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
-    && ln -s ../lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx
 
 COPY --link --from=github-cli /usr/local/bin/gh /usr/local/bin/gh
 COPY --link --from=codex-download /opt/codex /opt/codex
@@ -200,14 +195,26 @@ RUN useradd --create-home --uid 1000 --user-group --shell /bin/bash codex \
     && ln -s herdr-core /usr/local/bin/hc
 
 FROM lean AS full
+# Node needs libstdc++ and, on arm64, libatomic.
 # hadolint ignore=DL3008
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
-        build-essential fontconfig libcairo2 libffi-dev libssl-dev pkg-config procps zlib1g-dev zsh \
+        build-essential fontconfig libatomic1 libcairo2 libffi-dev libssl-dev libstdc++6 pkg-config procps zlib1g-dev zsh \
     && rm -rf /var/lib/apt/lists/* \
     && rm -f /var/log/apt/history.log /var/log/apt/term.log /var/log/dpkg.log /var/cache/ldconfig/aux-cache
 
-COPY --link --from=mise /usr/local/bin/mise /usr/local/bin/mise
+# Use the target's binutils from build-essential. Keep the unstripped files out of image layers.
+RUN --network=none --mount=type=tmpfs,target=/root \
+    --mount=from=node,source=/usr/local/bin,target=/mnt/node \
+    --mount=from=mise,source=/usr/local/bin,target=/mnt/mise \
+    strip -o /usr/local/bin/node /mnt/node/node \
+    && strip -o /usr/local/bin/mise /mnt/mise/mise \
+    && node --version \
+    && mise --version
+COPY --from=node /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/npm
+RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
+    && ln -s ../lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx
+
 COPY --from=golang:1.27-trixie /usr/local/go /usr/local/go
 COPY --from=docker-cli /usr/local/bin/docker /usr/local/bin/docker
 COPY --from=docker-cli /usr/local/libexec/docker/cli-plugins/ /usr/local/libexec/docker/cli-plugins/

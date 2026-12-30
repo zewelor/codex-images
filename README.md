@@ -1,15 +1,15 @@
 # Codex with SSH and Remote Control
 
 All three variants include native Codex, Herdr Core, Git, GitHub CLI, Python with pip
-and venv, uv/uvx, Node.js 26 with npm/npx, jq, unzip, curl, OpenSSH client,
+and venv, uv/uvx, jq, unzip, curl, OpenSSH client,
 Bubblewrap (`bwrap`), `just` and GNU `time` (`/usr/bin/time`).
 They run as `codex` (UID/GID `1000:1000`) with Bash and key-only Dropbear SSH
 on port `2222`.
 
 | GHCR tag | Base | Purpose |
 | --- | --- | --- |
-| `latest` | Python slim on Debian | Everyday work with prebuilt dependencies |
-| `latest-full` | Same Debian base and tools as `latest` | C/C++ builds, Make, pkg-config, Cairo, Fontconfig, Go, Zsh, mise, Docker CLI, Compose and Buildx |
+| `latest` | Python slim on Debian | Documentation, reviews and Python tests with prebuilt dependencies |
+| `latest-full` | Same Debian base and tools as `latest` | Node.js 26 with npm/npx, C/C++ builds, Make, pkg-config, Cairo, Fontconfig, Go, Zsh, mise, Docker CLI, Compose and Buildx |
 | `latest-rea` | `latest-full` | REA with Ghidra, JADX provider and JDK 25, Binwalk, esptool, hex viewers, ARM and RISC-V binutils |
 
 `images.json` lists each variant, its purpose and its full image reference pinned by digest.
@@ -177,9 +177,10 @@ and cross-binutils, follow APT when their installation layers rebuild.
   for internal execution. The `full` and `rea` variants also install Debian's
   `zsh` on `PATH`; SSH login still uses Bash from the base image.
 - `codex-code-mode-host` embeds V8; it needs no separate JavaScript installation.
-- In all variants, copy the Node binary and npm from the official Node slim image; expose npm
-  and npx in `PATH` for JavaScript projects and local MCP servers launched by npx.
-  Node development headers and Yarn are omitted from all variants.
+- Choose `full` or `rea` for JavaScript projects and MCP servers launched by
+  `npx`. The REA CLI itself runs on Node.js. Both images include npm and npx
+  from the official Node slim image, without Node development headers or Yarn.
+  The build strips symbols from Node and mise before storing them in the image.
 - Python is available as both `python` and `python3`. Create project environments
   with `python -m venv .venv` and install dependencies with `.venv/bin/pip`.
 - `HERDR_CORE_VERSION` tracks upstream GitHub tags through Renovate. The build
@@ -297,12 +298,13 @@ VARIANT=rea ./smoke-test.sh codex:latest-rea
 ```
 
 Smoke requires Docker, `ssh-keygen` and Python 3 on the test host. It checks SSH
-access restrictions, the Bash login shell, Python/pip/venv, GitHub CLI, curl and Node/npm/npx over
-SSH, app-server command execution and
+access restrictions, the Bash login shell, Python/pip/venv, GitHub CLI, curl,
+app-server command execution and
 `codex-code-mode-host --help` over SSH. It also checks home/state/host-key
 persistence across replacement, filtered TCP probes, startup errors and shutdown
-with an active SSH session. It installs a local npm package and runs its CLI with
-npx as UID 1000, without registry access.
+with an active SSH session. On `full` and `rea`, it checks mise and Node.js,
+installs a local npm package and runs its CLI with npx as UID 1000 without
+registry access. On `lean`, it checks that Node.js, npm and npx are absent.
 It checks access to the synthetic MCP credential in a Herdr Core terminal and
 verifies that a terminal stays available after reconnecting over SSH. Test
 resources are cleaned up.
