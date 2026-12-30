@@ -3,5 +3,6 @@ skip = [
   "DF005", # apt-get install without pinned package versions
   "DF012", # missing HEALTHCHECK instruction
   "DF022", # missing EXPOSE instruction
+  "DF031", # rea-agents publishes its own npm-shrinkwrap.json
   "DF052", # apk add without pinned package versions
 ]
