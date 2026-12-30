@@ -1,0 +1,17 @@
+[
+  {
+    "name": "lean",
+    "description": "Use for documentation, reviews and Python or Node.js tests with prebuilt dependencies. Includes uv, pip, npm and just.",
+    "image": "ghcr.io/zewelor/codex@sha256:7f7cbeca40581ead935f5a5f1fc529abe7b4cde167428171510b8730914e109e"
+  },
+  {
+    "name": "full",
+    "description": "Use for Go, C/C++, Make, pkg-config, native extensions, Cairo, Fontconfig or Zsh. Includes lean plus Docker CLI, Compose and Buildx. Containers require a separate daemon.",
+    "image": "ghcr.io/zewelor/codex@sha256:13f8b4e83e0ff3cd7ea8d8af7ec973233d00e0736106643d38c5871ed73a0780"
+  },
+  {
+    "name": "rea",
+    "description": "Use for offline firmware, binary or Android analysis with REA, Ghidra, the JADX provider, JDK 25, Binwalk or rea-python. Includes full. No standalone jadx CLI or device access.",
+    "image": "ghcr.io/zewelor/codex@sha256:3b100708d5b396b49ab0cfda9ea5c40c2d17cae2d4921668e8e2663f2938cbf2"
+  }
+]
