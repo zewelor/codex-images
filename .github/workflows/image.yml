@@ -66,7 +66,7 @@ jobs:
         with:
           dockerfile: Dockerfile
           ignore: DL3018
-      - uses: immanuwell/dockerfile-roast@08a71c7dfff654840e1abfac46cd7ef47415f179 # 1.9.0
+      - uses: immanuwell/dockerfile-roast@daba90b6bec643fa7eaeb33553ccf9c130cef1e9 # 1.12.0
         with:
           files: Dockerfile
 
