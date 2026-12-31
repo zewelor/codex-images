@@ -1,17 +1,17 @@
 [
   {
     "name": "lean",
-    "description": "Use for documentation, reviews and Python tests with prebuilt dependencies. Includes uv, pip and just.",
+    "description": "Use for documentation, reviews and Python 3 tests with prebuilt dependencies. Includes uv, pip and just.",
     "image": "ghcr.io/zewelor/codex@sha256:8d25e8e89521b07a4ac41ef8c990c6cdb7eb515ea025aba71652b50ae82e6dcb"
   },
   {
     "name": "full",
-    "description": "Use for Node.js with npm/npx, Go, C/C++, Make, pkg-config, native extensions, Cairo, Fontconfig or Zsh. Includes lean plus mise, Docker CLI, Compose and Buildx. Containers require a separate daemon.",
+    "description": "Use for Node.js 26 with npm/npx, Go 1.27, C/C++, Make, pkg-config, native extensions, Cairo, Fontconfig or Zsh. Includes lean plus mise, Docker CLI, Compose and Buildx. Containers require a separate daemon.",
     "image": "ghcr.io/zewelor/codex@sha256:43bce48651414f38db8af949692426dd36d86c01a1f950468ba88e4c080e7f1d"
   },
   {
     "name": "rea",
     "description": "Use for offline firmware, binary or Android analysis with REA, Ghidra, the JADX provider, JDK 25, Binwalk or rea-python. Includes full. No standalone jadx CLI or device access.",
-    "image": "ghcr.io/zewelor/codex@sha256:96bedd20de97cfafa5fdd342b79c299270fdfb93d535c3216789cda3e91d839f"
+    "image": "ghcr.io/zewelor/codex@sha256:a9e57c461a338df91e9245b64634271b17afb7fcc702afd7785cd533a9be0412"
   }
 ]
