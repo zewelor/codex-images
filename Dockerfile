@@ -323,6 +323,7 @@ COPY --link --from=github-cli /usr/local/bin/gh /usr/local/bin/gh
 COPY --link --from=herdr-download /usr/local/bin/herdr-core /usr/local/bin/herdr-core
 COPY --link --from=codex-download /opt/codex /opt/codex
 COPY --link --from=engineering /opt/marketplace /opt/marketplace
+COPY hbox-agents.md /opt/hbox/AGENTS.md
 COPY --chmod=755 codex-setup.sh /usr/local/bin/codex-setup
 COPY --chmod=755 dropbear-entrypoint.sh /usr/local/bin/dropbear-entrypoint
 COPY --chmod=755 entrypoint.sh /usr/local/bin/codex-entrypoint
