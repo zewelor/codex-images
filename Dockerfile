@@ -1,12 +1,15 @@
 # Use a fixed build epoch across local builds and CI.
 ARG SOURCE_DATE_EPOCH=0
 ARG VARIANT=lean
+ARG NODE_TAG=26-trixie-slim
+ARG GO_TAG=1.27-trixie
+ARG PYTHON_TAG=3-slim-trixie
 
-FROM node:26-trixie-slim AS node
+FROM node:${NODE_TAG} AS node
 FROM ghcr.io/astral-sh/uv:0.14.0 AS uv
 FROM ghcr.io/jdx/mise:2026.12.22 AS mise
 FROM docker:29-cli AS docker-cli
-FROM golang:1.27-trixie AS go
+FROM golang:${GO_TAG} AS go
 
 FROM --platform=$BUILDPLATFORM debian:13-slim AS download
 
@@ -62,7 +65,7 @@ RUN set -eu; \
     tar -xzf /tmp/herdr-core.tar.gz -C /usr/local/bin herdr-core; \
     rm /tmp/herdr-core.*
 
-FROM --platform=$BUILDPLATFORM node:26-trixie-slim AS rea-cli-base
+FROM --platform=$BUILDPLATFORM node:${NODE_TAG} AS rea-cli-base
 # renovate: datasource=npm depName=rea-agents
 ARG REA_VERSION=7.2.0
 RUN set -eu; \
@@ -167,7 +170,7 @@ RUN set -eu; \
     tar -xzf "$archive" --strip-components=2 -C /usr/local/bin "gh_${GH_VERSION}_linux_$TARGETARCH/bin/gh"; \
     rm "$archive" checksums.txt
 
-FROM python:3-slim-trixie AS lean
+FROM python:${PYTHON_TAG} AS lean
 
 # Package versions intentionally track Debian updates.
 # Install logs, including update-alternatives, contain wall-clock times even with SOURCE_DATE_EPOCH.
@@ -240,12 +243,13 @@ RUN set -eu; \
 
 # Install REA packages before adding tools so version bumps reuse the APT layer.
 FROM full-packages AS rea
+ARG JDK_VERSION=25
 # hadolint ignore=DL3008
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         7zip binutils-arm-none-eabi binutils-riscv64-linux-gnu binwalk bsdextrautils \
-        esptool file hexedit hexyl openjdk-25-jdk-headless vbindiff xxd \
-    && rm -rf /usr/lib/jvm/java-25-openjdk-*/jmods /var/lib/apt/lists/* \
+        esptool file hexedit hexyl "openjdk-${JDK_VERSION}-jdk-headless" vbindiff xxd \
+    && rm -rf /usr/lib/jvm/java-"${JDK_VERSION}"-openjdk-*/jmods /var/lib/apt/lists/* \
     && rm -f /var/log/apt/history.log /var/log/apt/term.log /var/log/dpkg.log /var/log/alternatives.log /var/cache/ldconfig/aux-cache
 COPY --link --from=ghidra-runtime /opt/ghidra /opt/ghidra
 COPY --link --from=decompiler /out/ /opt/ghidra/Ghidra/Features/Decompiler/os/
