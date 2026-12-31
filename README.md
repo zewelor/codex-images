@@ -9,13 +9,15 @@ on port `2222`.
 | GHCR tag | Base | Purpose |
 | --- | --- | --- |
 | `latest` | Python slim on Debian | Documentation, reviews and Python tests with prebuilt dependencies |
-| `latest-full` | Same Debian base and tools as `latest` | Node.js 26 with npm/npx, C/C++ builds, Make, pkg-config, Cairo, Fontconfig, Go, Zsh, mise, Docker CLI, Compose and Buildx |
-| `latest-rea` | `latest-full` | REA with Ghidra, JADX provider and JDK 25, Binwalk, esptool, hex viewers, ARM and RISC-V binutils |
+| `latest-full` | Same Debian base and tools as `latest` | Node.js with npm/npx, C/C++ builds, Make, pkg-config, Cairo, Fontconfig, Go, Zsh, mise, Docker CLI, Compose and Buildx |
+| `latest-rea` | `latest-full` | REA with Ghidra, JADX provider and JDK, Binwalk, esptool, hex viewers, ARM and RISC-V binutils |
 
 [images.json](https://raw.githubusercontent.com/zewelor/codex-images/catalog/images.json)
 on the `catalog` branch lists each variant, its purpose and its multi-platform
-image digest. The workflow updates the file only after all published images
-are publicly readable. Use the digest to select an exact build.
+image digest. The descriptions use the Python, Node.js, Go and JDK versions
+selected in the [Dockerfile](Dockerfile). For image tags, the catalog shows
+only the numeric version prefix. The workflow updates the file once all
+published images are publicly readable. Use the digest to select an exact build.
 
 The full build extends the lean stage with development packages, Go from the
 official Go image, and the Docker client and plugins from the Docker CLI image.
@@ -116,7 +118,7 @@ the build omits Ghidra documentation, uninstalled extensions, live-debugger,
 server and BSim modules, source archives, non-Linux host binaries, and the
 MSVC `FunctionID` `.fidbf` signature databases. It also prunes optional
 `frida` sources, source maps, Windows `.pdb` symbols and non-target platform
-native packages from `/opt/rea`. The `rea` variant installs headless OpenJDK 25
+native packages from `/opt/rea`. The `rea` variant installs headless OpenJDK
 directly and omits `jmods` (`java`, `javac` and `jar` remain available; `jlink`
 is not). The ARM64 build compiles the native
 decompiler from the same Ghidra release using the build host's toolchain.

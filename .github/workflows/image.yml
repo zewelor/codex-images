@@ -31,28 +31,9 @@ jobs:
     timeout-minutes: 10
     outputs:
       main: ${{ steps.ref.outputs.main }}
-      version: ${{ steps.get_version.outputs.version }}
+      version: ${{ steps.images.outputs.version }}
       images: ${{ steps.images.outputs.images }}
     steps:
-      # Each variant has a matching native job, two push digests and one published index.
-      - name: Define the build matrix and image descriptions
-        id: images
-        env:
-          IMAGES: |
-            [
-              {"name":"lean","description":"Use for documentation, reviews and Python tests with prebuilt dependencies. Includes uv, pip and just."},
-              {"name":"full","description":"Use for Node.js with npm/npx, Go, C/C++, Make, pkg-config, native extensions, Cairo, Fontconfig or Zsh. Includes lean plus mise, Docker CLI, Compose and Buildx. Containers require a separate daemon."},
-              {"name":"rea","description":"Use for offline firmware, binary or Android analysis with REA, Ghidra, the JADX provider, JDK 25, Binwalk or rea-python. Includes full. No standalone jadx CLI or device access."}
-            ]
-        run: |
-          set -euo pipefail
-          images=$(jq -ce '
-            select(length > 0 and length == (unique_by(.name) | length))
-            | select(all(.[];
-                (.name | test("\\A[a-z][a-z0-9-]*\\z")) and
-                (.description | test("\\S") and (test("\\p{Cc}") | not))))
-          ' <<< "$IMAGES")
-          echo "images=$images" >> "$GITHUB_OUTPUT"
       - name: Check exact publication ref
         id: ref
         shell: bash
@@ -63,14 +44,27 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - name: Read Codex version
-        id: get_version
-        shell: bash
+      - name: Read Codex version and build the image catalog from Dockerfile defaults
+        id: images
         run: |
           set -euo pipefail
-          version=$(grep '^ARG CODEX_VERSION=' Dockerfile | cut -d= -f2)
-          test -n "$version"
-          echo "version=$version" >> "$GITHUB_OUTPUT"
+          jq -Rner '
+            def arg($key): .[$key] // error("Missing Dockerfile ARG " + $key);
+            def tag_version($key): arg($key) | split("-")[0];
+
+            [inputs | capture("^ARG (?<key>[A-Z_]+)=(?<value>\\S+)$")] | from_entries
+            | arg("CODEX_VERSION") as $codex
+            | [
+              {"name":"lean","description":"Use for documentation, reviews and Python \(tag_version("PYTHON_TAG")) tests with prebuilt dependencies. Includes uv, pip and just."},
+              {"name":"full","description":"Use for Node.js \(tag_version("NODE_TAG")) with npm/npx, Go \(tag_version("GO_TAG")), C/C++, Make, pkg-config, native extensions, Cairo, Fontconfig or Zsh. Includes lean plus mise, Docker CLI, Compose and Buildx. Containers require a separate daemon."},
+              {"name":"rea","description":"Use for offline firmware, binary or Android analysis with REA, Ghidra, the JADX provider, JDK \(arg("JDK_VERSION")), Binwalk or rea-python. Includes full. No standalone jadx CLI or device access."}
+            ]
+            | select(length > 0 and length == (unique_by(.name) | length))
+            | select(all(.[];
+                (.name | test("\\A[a-z][a-z0-9-]*\\z")) and
+                (.description | test("\\S") and (test("\\p{Cc}") | not))))
+            | "images=\(tojson)", "version=\($codex)"
+          ' Dockerfile >> "$GITHUB_OUTPUT"
       - uses: hadolint/hadolint-action@06be81baf89a55ffd0e24b8f04a4185738dd3387 # v3.5.0
         with:
           dockerfile: Dockerfile
