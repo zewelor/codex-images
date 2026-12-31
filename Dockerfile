@@ -177,7 +177,7 @@ FROM python:${PYTHON_TAG} AS lean
 # hadolint ignore=DL3008
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
-        bubblewrap ca-certificates curl dropbear-bin git jq just openssh-client time unzip \
+        ca-certificates curl dropbear-bin git jq just openssh-client time unzip \
     && rm -rf /var/lib/apt/lists/* \
     && rm -f /var/log/apt/history.log /var/log/apt/term.log /var/log/dpkg.log /var/log/alternatives.log /var/cache/ldconfig/aux-cache
 
