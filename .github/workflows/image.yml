@@ -30,6 +30,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     outputs:
+      verify: ${{ steps.plan.outputs.verify }}
+      release: ${{ steps.plan.outputs.release }}
+      reuse: ${{ steps.plan.outputs.reuse }}
+      catalog: ${{ steps.plan.outputs.catalog }}
       main: ${{ steps.ref.outputs.main }}
       version: ${{ steps.images.outputs.version }}
       images: ${{ steps.images.outputs.images }}
@@ -43,6 +47,7 @@ jobs:
           fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          fetch-depth: 0
           persist-credentials: false
       - name: Read Codex version and build the image catalog from Dockerfile defaults
         id: images
@@ -72,10 +77,17 @@ jobs:
       - uses: immanuwell/dockerfile-roast@daba90b6bec643fa7eaeb33553ccf9c130cef1e9 # 1.12.0
         with:
           files: Dockerfile
+      - name: Select native builds and previously published indexes
+        id: plan
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+        run: python3 .github/select_images.py
 
   # Native job IDs are the variant names used by the shared steps and verify checks.
   lean:
     needs: lint
+    if: contains(fromJSON(needs.lint.outputs.verify), 'lean')
     strategy: &architectures
       fail-fast: false
       matrix:
@@ -85,32 +97,52 @@ jobs:
     outputs: &tested
       amd64: ${{ matrix.arch == 'amd64' && steps.smoke.outcome || '' }}
       arm64: ${{ matrix.arch == 'arm64' && steps.smoke.outcome || '' }}
+      digest_amd64: ${{ matrix.arch == 'amd64' && steps.build.outputs.digest || '' }}
+      digest_arm64: ${{ matrix.arch == 'arm64' && steps.build.outputs.digest || '' }}
     steps: &native_steps
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
-      - name: Build local test image
+      - name: Build the native OCI archive
+        id: build
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
         with:
           context: .
           pull: true
-          load: true
+          provenance: false
+          outputs: type=oci,dest=${{ runner.temp }}/image.tar,rewrite-timestamp=true
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.version=${{ needs.lint.outputs.version }}
           tags: codex:test
           platforms: linux/${{ matrix.arch }}
           build-args: VARIANT=${{ github.job }}
-          secrets: &build_secrets |
+          secrets: |
             github_token=${{ github.token }}
           cache-from: ${{ (github.event_name != 'workflow_dispatch' || inputs.use_cache) && format('type=gha,scope=codex-{0}-{1}', github.job, matrix.arch) || '' }}
           cache-to: ${{ needs.lint.outputs.main == 'true' && format('type=gha,mode=max,scope=codex-{0}-{1}', github.job, matrix.arch) || '' }}
+      - name: Load the archive for native smoke tests
+        run: docker image load --input "$RUNNER_TEMP/image.tar"
       - name: Run smoke test
         id: smoke
         env:
           VARIANT: ${{ github.job }}
         run: ./smoke-test.sh codex:test
+      - name: Transfer the tested archive to the publisher
+        if: needs.lint.outputs.main == 'true' && contains(fromJSON(needs.lint.outputs.release), github.job) && !github.event.deleted
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: image-${{ github.job }}-${{ matrix.arch }}
+          path: ${{ runner.temp }}/image.tar
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 1
+          overwrite: true
 
   full:
     needs: lint
+    if: contains(fromJSON(needs.lint.outputs.verify), 'full')
     strategy: *architectures
     runs-on: *runner
     timeout-minutes: 360
@@ -119,6 +151,7 @@ jobs:
 
   rea:
     needs: lint
+    if: contains(fromJSON(needs.lint.outputs.verify), 'rea')
     strategy: *architectures
     runs-on: *runner
     timeout-minutes: 360
@@ -132,20 +165,28 @@ jobs:
     timeout-minutes: 5
     strategy:
       fail-fast: false
-      matrix: &variants
-        variant: &names ${{ fromJSON(needs.lint.outputs.images).*.name }}
+      matrix:
+        variant: ${{ fromJSON(needs.lint.outputs.images).*.name }}
     steps:
-      - name: Require both native smoke tests
+      - name: Require both native smoke tests for selected variants
         env:
+          SELECTED: ${{ contains(fromJSON(needs.lint.outputs.verify), matrix.variant) }}
           RESULT: ${{ needs[matrix.variant].result }}
           AMD64: ${{ needs[matrix.variant].outputs.amd64 }}
           ARM64: ${{ needs[matrix.variant].outputs.arm64 }}
-        run: test "$RESULT/$AMD64/$ARM64" = success/success/success
+        run: |
+          set -euo pipefail
+          if [[ "$SELECTED" == true ]]; then
+            test "$RESULT/$AMD64/$ARM64" = success/success/success
+          else
+            test "$SELECTED/$RESULT" = false/skipped
+          fi
 
   push:
-    needs: [lint, verify]
+    needs: [lint, verify, lean, full, rea]
     if: >-
-      needs.lint.outputs.main == 'true' &&
+      !cancelled() && needs.verify.result == 'success' && needs.lint.result == 'success' &&
+      needs.lint.outputs.release != '[]' && needs.lint.outputs.main == 'true' &&
       ((github.event_name == 'push' && !github.event.deleted) ||
        github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
     runs-on: *runner
@@ -153,25 +194,22 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: *names
+        variant: &release ${{ fromJSON(needs.lint.outputs.release) }}
         arch: *arches
     permissions:
       contents: read
       packages: write
-    outputs:
-      lean_amd64: ${{ matrix.variant == 'lean' && matrix.arch == 'amd64' && steps.build.outputs.digest || '' }}
-      lean_arm64: ${{ matrix.variant == 'lean' && matrix.arch == 'arm64' && steps.build.outputs.digest || '' }}
-      full_amd64: ${{ matrix.variant == 'full' && matrix.arch == 'amd64' && steps.build.outputs.digest || '' }}
-      full_arm64: ${{ matrix.variant == 'full' && matrix.arch == 'arm64' && steps.build.outputs.digest || '' }}
-      rea_amd64: ${{ matrix.variant == 'rea' && matrix.arch == 'amd64' && steps.build.outputs.digest || '' }}
-      rea_arm64: ${{ matrix.variant == 'rea' && matrix.arch == 'arm64' && steps.build.outputs.digest || '' }}
     steps:
-      - name: checkout code
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          persist-credentials: false
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+          name: image-${{ matrix.variant }}-${{ matrix.arch }}
+          path: ${{ runner.temp }}
+          digest-mismatch: error
+      - name: Install Skopeo for digest-preserving copies
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends skopeo
       - &login
         name: Login to GitHub Container Registry
         uses: nick-fields/retry@ad984534de44a9489a53aefd81eb77f87c70dc60 # v4
@@ -188,6 +226,7 @@ jobs:
         id: main-tip
         env:
           GH_TOKEN: ${{ github.token }}
+          CATALOG: ${{ needs.lint.outputs.catalog }}
         shell: bash
         run: &check_main |
           set -euo pipefail
@@ -196,31 +235,29 @@ jobs:
             exit 0
           fi
           main_sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
+          catalog_sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/catalog" --jq .object.sha)
+          if [[ "$CATALOG" != "$catalog_sha" ]]; then
+            echo "::error::Catalog advanced since selection. Start a new run on main."
+            exit 1
+          fi
           if [[ "$GITHUB_SHA" == "$main_sha" ]]; then
             echo "current=true" >> "$GITHUB_OUTPUT"
           else
             echo "::error::Commit ${GITHUB_SHA} is behind refs/heads/main (${main_sha}); start a manual workflow_dispatch run on main (or wait for the weekly rebuild) to recover publication."
             exit 1
           fi
-      - name: Push native image by digest
+      - name: Copy the tested native manifest by digest
         if: ${{ steps.main-tip.outputs.current == 'true' }}
-        id: build
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
-        with:
-          context: .
-          pull: true
-          platforms: linux/${{ matrix.arch }}
-          provenance: false
-          outputs: type=image,name=${{ env.IMAGE_REPOSITORY }},push-by-digest=true,name-canonical=true,push=true,oci-mediatypes=true,rewrite-timestamp=true
-          build-args: VARIANT=${{ matrix.variant }}
-          secrets: *build_secrets
-          cache-from: ${{ (github.event_name != 'workflow_dispatch' || inputs.use_cache) && format('type=gha,scope=codex-{0}-{1}', matrix.variant, matrix.arch) || '' }}
-          labels: |
-            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
-            org.opencontainers.image.version=${{ needs.lint.outputs.version }}
+        env:
+          DIGEST: ${{ needs[matrix.variant].outputs[format('digest_{0}', matrix.arch)] }}
+        run: |
+          set -euo pipefail
+          skopeo copy --preserve-digests "oci-archive:$RUNNER_TEMP/image.tar" \
+            "docker://$IMAGE_REPOSITORY@${DIGEST:?}"
 
   publish:
-    needs: [lint, push]
+    needs: [lint, push, lean, full, rea]
+    if: ${{ !cancelled() && needs.push.result == 'success' }}
     # Empty matrix outputs are skipped. Keep each pushed index under its own key.
     outputs:
       lean: ${{ matrix.variant == 'lean' && steps.index.outputs.digest || '' }}
@@ -231,7 +268,8 @@ jobs:
     strategy:
       max-parallel: 1
       fail-fast: false
-      matrix: *variants
+      matrix:
+        variant: *release
     env:
       TAG_SUFFIX: ${{ matrix.variant != 'lean' && format('-{0}', matrix.variant) || '' }}
     permissions:
@@ -247,8 +285,8 @@ jobs:
         if: ${{ steps.main-tip.outputs.current == 'true' }}
         id: index
         env:
-          AMD64: ${{ needs.push.outputs[format('{0}_amd64', matrix.variant)] }}
-          ARM64: ${{ needs.push.outputs[format('{0}_arm64', matrix.variant)] }}
+          AMD64: ${{ needs[matrix.variant].outputs.digest_amd64 }}
+          ARM64: ${{ needs[matrix.variant].outputs.digest_arm64 }}
         run: |
           set -euo pipefail
           docker buildx imagetools create --tag "$IMAGE_REPOSITORY:latest$TAG_SUFFIX" \
@@ -267,19 +305,28 @@ jobs:
   # Advance the catalog branch only after all three indexes are publicly readable.
   catalog:
     needs: [lint, publish]
+    if: ${{ !cancelled() && needs.publish.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       contents: write
     steps:
+      # Start from the exact checkpoint used by selection. A non-fast-forward
+      # push fails if another run has already advanced the catalog.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ needs.lint.outputs.catalog }}
+          persist-credentials: true
       - name: Pin each catalog entry to its published image index
         id: render
         env:
           IMAGES: ${{ needs.lint.outputs.images }}
           DIGESTS: ${{ toJSON(needs.publish.outputs) }}
+          REUSE: ${{ needs.lint.outputs.reuse }}
         run: |
           set -euo pipefail
-          jq -e --arg repo "${IMAGE_REPOSITORY,,}" --argjson pins "$DIGESTS" '
+          jq -e --arg repo "${IMAGE_REPOSITORY,,}" --argjson fresh "$DIGESTS" --argjson reuse "$REUSE" '
+            ($fresh + $reuse) as $pins |
             map(
               if ($pins[.name] // "" | test("\\Asha256:[0-9a-f]{64}\\z"))
               then . + {image: ($repo + "@" + $pins[.name])}
@@ -298,21 +345,15 @@ jobs:
         id: main-tip
         env:
           GH_TOKEN: ${{ github.token }}
+          CATALOG: ${{ needs.lint.outputs.catalog }}
         shell: bash
         run: *check_main
       - name: Publish image catalog
         if: ${{ steps.main-tip.outputs.current == 'true' }}
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          file="repos/$GITHUB_REPOSITORY/contents/images.json"
-          previous=$(gh api "$file?ref=catalog" --jq .sha)
-          if [[ "$previous" == "$(git hash-object images.json)" ]]; then
-            echo "Catalog is unchanged."
-            exit 0
-          fi
-          gh api --method PUT "$file" --silent \
-            -f branch=catalog -f sha="$previous" \
-            -f message="Update image catalog for $GITHUB_SHA" \
-            -f content="$(base64 -w0 images.json)"
+          git add -- images.json
+          # Identical indexes still checkpoint a successfully tested source tree.
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+            commit --allow-empty -m "Update image catalog for $GITHUB_SHA"
+          git push origin HEAD:refs/heads/catalog
