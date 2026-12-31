@@ -122,8 +122,18 @@ jobs:
             github_token=${{ github.token }}
           cache-from: ${{ (github.event_name != 'workflow_dispatch' || inputs.use_cache) && format('type=gha,scope=codex-{0}-{1}', github.job, matrix.arch) || '' }}
           cache-to: ${{ needs.lint.outputs.main == 'true' && format('type=gha,mode=max,scope=codex-{0}-{1}', github.job, matrix.arch) || '' }}
-      - name: Load the archive for native smoke tests
-        run: docker image load --input "$RUNNER_TEMP/image.tar"
+      - &prepare_oci
+        name: Prepare the OCI archive for Skopeo
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends skopeo
+          # Extract as the runner user even when the tar omits directory entries.
+          mkdir "$RUNNER_TEMP/oci"
+          tar -xf "$RUNNER_TEMP/image.tar" -C "$RUNNER_TEMP/oci"
+      # Classic Docker storage (overlay2 on ARM64) cannot load OCI archives directly.
+      - name: Load the native image for smoke tests
+        run: skopeo copy "oci:$RUNNER_TEMP/oci" docker-daemon:codex:test
       - name: Run smoke test
         id: smoke
         env:
@@ -205,11 +215,7 @@ jobs:
           name: image-${{ matrix.variant }}-${{ matrix.arch }}
           path: ${{ runner.temp }}
           digest-mismatch: error
-      - name: Install Skopeo for digest-preserving copies
-        run: |
-          set -euo pipefail
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends skopeo
+      - *prepare_oci
       - &login
         name: Login to GitHub Container Registry
         uses: nick-fields/retry@ad984534de44a9489a53aefd81eb77f87c70dc60 # v4
@@ -252,7 +258,7 @@ jobs:
           DIGEST: ${{ needs[matrix.variant].outputs[format('digest_{0}', matrix.arch)] }}
         run: |
           set -euo pipefail
-          skopeo copy --preserve-digests "oci-archive:$RUNNER_TEMP/image.tar" \
+          skopeo copy --preserve-digests "oci:$RUNNER_TEMP/oci" \
             "docker://$IMAGE_REPOSITORY@${DIGEST:?}"
 
   publish:
