@@ -317,12 +317,34 @@ container="$(docker run -d --network none --read-only --tmpfs /tmp:mode=1777 \
 docker exec -i "$container" bash -eu <<'BASH'
 mkdir -p /sandbox/work "$CODEX_HOME"
 printf '%s\n' '[projects."/sandbox/work"]' 'trust_level = "trusted"' > "$CODEX_HOME/config.toml"
+cd /sandbox/work
 /usr/local/bin/codex-setup
 grep -Fxq 'trust_level = "trusted"' "$CODEX_HOME/config.toml"
+test ! -e AGENTS.md
+test ! -L AGENTS.md
+echo 'Project smoke marker' > AGENTS.md
+codex debug prompt-input | jq -e --rawfile guide /opt/hbox/AGENTS.md '
+    ($guide | rtrimstr("\n")) as $text |
+    ($text != "") and any(.[].content[]?.text | strings;
+        contains($text) and contains("Project smoke marker"))
+' >/dev/null
 BASH
 check_codex hbox
 # Start a second app-server with the same profile, without reinstalling.
 check_codex hbox
+docker exec -i "$container" bash -eu <<'BASH'
+mv "$CODEX_HOME" /sandbox/first-profile
+mkdir "$CODEX_HOME"
+echo custom > "$CODEX_HOME/AGENTS.md"
+/usr/local/bin/codex-setup
+echo custom | cmp - "$CODEX_HOME/AGENTS.md"
+
+export HOME=/sandbox/ordinary CODEX_HOME=/sandbox/ordinary/.codex
+mkdir -p "$CODEX_HOME"
+/usr/local/bin/codex-setup
+test ! -e "$CODEX_HOME/AGENTS.md"
+test ! -L "$CODEX_HOME/AGENTS.md"
+BASH
 docker rm -f "$container" >/dev/null
 container=""
 

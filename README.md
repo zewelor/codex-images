@@ -58,8 +58,11 @@ settings.
 hbox overrides the image command. For a fresh profile, hbox must run
 `/usr/local/bin/codex-setup` with `HOME=/sandbox` and `CODEX_HOME=/sandbox/.codex`
 after trusting `/sandbox/work` and before authentication and agent startup.
-If either installation step fails, the script returns a nonzero status and
-hbox must stop before launching Codex.
+With that exact pair of paths, setup also copies the bundled
+[hbox guidance](hbox-agents.md) to `$CODEX_HOME/AGENTS.md`, preserving existing
+files and symlinks. Project instructions stay in the checkout and apply
+alongside the global guidance. Other profiles get only the plugin.
+If setup fails, hbox must stop before launching Codex.
 
 ## Automatic updates
 
@@ -314,7 +317,10 @@ resources are cleaned up.
 
 For each variant, smoke also bypasses the image command, installs the plugin
 offline in a fresh hbox-style profile and checks enabled names through
-`skills/list` on two successive Codex app-server starts.
+`skills/list` on two successive Codex app-server starts. It verifies that
+`codex debug prompt-input` includes the bundled guidance alongside project
+instructions, that existing instructions survive and that ordinary profiles
+skip the guidance.
 
 `CODEX_VERSION` in the Dockerfile owns the version. CI lints the Dockerfile once
 and keeps a required check for each variant. Run
