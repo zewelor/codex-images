@@ -78,9 +78,9 @@ build picks up the new plugin after merge. Existing profiles keep their settings
 Other dependencies retain the seven-day release-age policy. Renovate can update existing
 branches and automerge them after checks pass on any day.
 
-The [image workflow](.github/workflows/image.yml) verifies all three variants
+The [image workflow](.github/workflows/image.yml) checks affected variants
 on pull requests and Renovate pushes. Pushes to `main`, weekly rebuilds and
-manual runs on `main` publish to `ghcr.io/zewelor/codex` after all checks pass.
+manual runs on `main` can publish to `ghcr.io/zewelor/codex` after all checks pass.
 Manual runs on other branches only verify the images.
 
 ## Firmware and Android analysis
@@ -319,7 +319,25 @@ offline in a fresh hbox-style profile and checks enabled names through
 `skills/list` on two successive Codex app-server starts.
 
 `CODEX_VERSION` in the Dockerfile owns the version. CI lints the Dockerfile once
-and runs smoke tests for all three variants on native amd64 and arm64 runners.
+and keeps a required check for each variant. Run
+`python3 .github/test_select_images.py` to check the selection rules.
+When changing stage dependencies, update [the stage mapping](.github/select_images.py).
+For example, REA has its own tool copies and shares `full-packages` with
+`full`. Changing only `REA_VERSION` needs two native builds, one per architecture.
+
+Main compares image inputs against the source commit recorded by the last
+successful catalog update. If a partial publication moved a tag away from
+its catalog digest, the next push also rebuilds that variant. A fresh manual
+run on `main` rebuilds all variants, including when a tag cannot be read.
+Unchanged variants keep their catalog digests. The catalog commit records
+the tested source even when the resulting digests stay the same.
+
+CI runs smoke tests on native amd64 and arm64 runners.
+Each native job builds one OCI archive and loads it for testing. After all
+checks pass, the publisher copies those same manifests by digest and attests
+the combined index. Transfers expire after one day. If an archive has expired,
+start a fresh manual run on `main` to rebuild and retest before publication.
+
 The REA test runs `rea doctor`
 for Ghidra and JADX in Herdr terminals on first use and after the core stops.
 It checks the skill and MCP tools through the Codex app-server and verifies
