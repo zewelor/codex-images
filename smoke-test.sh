@@ -30,7 +30,7 @@ docker run --rm --network none "$image_tag" hc --version
 if [[ "${VARIANT:-lean}" == rea ]]; then
     # OpenShell exec drops image ENV. Herdr starts implicitly on the first client request.
     docker run --rm -i --network none "$image_tag" bash -eu <<'BASH'
-vars=(GHIDRA_INSTALL_DIR REA_JADX_MCP_JAR)
+vars=(GHIDRA_INSTALL_DIR QEMU_LD_PREFIX REA_JADX_MCP_JAR)
 printenv "${vars[@]}" > /tmp/expected
 unset "${vars[@]}"
 check_terminal() {
@@ -101,7 +101,7 @@ if [[ "${VARIANT:-lean}" == rea ]]; then
         cd /tmp
         echo "#include <stdio.h>
         int main(void) { puts(\"arm-ok\"); }" | arm-linux-gnueabihf-gcc -x c -o arm-probe -
-        arm_output=$(qemu-arm -L /usr/arm-linux-gnueabihf ./arm-probe)
+        arm_output=$(qemu-arm ./arm-probe)
         test "$arm_output" = arm-ok
         printf "%s\n" ".globl _start" ".type _start,@function" "_start:" "addi a0,a0,7" "ret" |
             riscv64-linux-gnu-as -march=rv32imc -mabi=ilp32 -o probe.o
