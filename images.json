@@ -7,11 +7,11 @@
   {
     "name": "full",
     "description": "Use for Node.js 26 with npm/npx, Go 1.27, C/C++, Make, pkg-config, native extensions, Cairo, Fontconfig or Zsh. Includes lean plus mise, Docker CLI, Compose and Buildx. Containers require a separate daemon.",
-    "image": "ghcr.io/zewelor/codex@sha256:e3ce5ff8f4fe2ef473191e6e6db8bb4482755f9ea3e939f1f2e085444d1a9fef"
+    "image": "ghcr.io/zewelor/codex@sha256:f9298ed4960edda08b66a5e3b681ad85c0d6664f9e3500858d751cf1e082d1df"
   },
   {
     "name": "rea",
-    "description": "Use for offline firmware, binary or Android analysis with REA, Ghidra, the JADX provider, JDK 25, Binwalk or rea-python. Includes full. No standalone jadx CLI or device access.",
-    "image": "ghcr.io/zewelor/codex@sha256:74b1bba01508a26966cc20e572930696c8eb767c617a9764801e41074e193530"
+    "description": "Use for offline firmware, binary or Android analysis with REA, Ghidra, the JADX provider, JDK 25, Binwalk or rea-python with Unicorn. Includes full plus ARM Linux GCC and qemu-arm. No standalone jadx CLI or device access.",
+    "image": "ghcr.io/zewelor/codex@sha256:96e0dcce554a9d998a50f58ff332756cfc041e8660f4fc4e422bf035878b970b"
   }
 ]
