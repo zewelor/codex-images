@@ -241,6 +241,13 @@ RUN set -eu; \
     echo '612097054771e7268f449b9d479bd47e7ef0901961d1515804e03f1d84e1920d  LICENSE.jadx-headless-mcp' > license.sha256; \
     sha256sum --strict -c jar.sha256 license.sha256
 
+# Debian ships static emulators together. Keep only the ARM Linux emulator.
+FROM debian:13-slim AS qemu-arm
+# hadolint ignore=DL3008
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends qemu-user \
+    && rm -rf /var/lib/apt/lists/*
+
 # Install REA packages before adding tools so version bumps reuse the APT layer.
 FROM full-packages AS rea
 ARG JDK_VERSION=25
@@ -248,9 +255,11 @@ ARG JDK_VERSION=25
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         7zip binutils-arm-none-eabi binutils-riscv64-linux-gnu binwalk bsdextrautils \
-        esptool file hexedit hexyl "openjdk-${JDK_VERSION}-jdk-headless" vbindiff xxd \
+        esptool file gcc-arm-linux-gnueabihf hexedit hexyl libc6-dev-armhf-cross \
+        "openjdk-${JDK_VERSION}-jdk-headless" vbindiff xxd \
     && rm -rf /usr/lib/jvm/java-"${JDK_VERSION}"-openjdk-*/jmods /var/lib/apt/lists/* \
     && rm -f /var/log/apt/history.log /var/log/apt/term.log /var/log/dpkg.log /var/log/alternatives.log /var/cache/ldconfig/aux-cache
+COPY --link --from=qemu-arm /usr/bin/qemu-arm /usr/local/bin/qemu-arm
 COPY --link --from=ghidra-runtime /opt/ghidra /opt/ghidra
 COPY --link --from=decompiler /out/ /opt/ghidra/Ghidra/Features/Decompiler/os/
 COPY --link --from=jadx /opt/rea/jadx-headless-mcp.jar /opt/rea/LICENSE.jadx-headless-mcp /opt/rea/
@@ -267,10 +276,15 @@ ARG CAPSTONE_VERSION=5.0.9
 ARG SCAPY_VERSION=2.8.0
 # renovate: datasource=pypi depName=bleak
 ARG BLEAK_VERSION=3.1.0
+# renovate: datasource=pypi depName=unicorn
+ARG UNICORN_VERSION=2.1.4
+# Python loads the shared library and needs no static archive.
 RUN uv venv --no-cache --python /usr/local/bin/python /opt/rea-python \
     && uv pip install --no-cache --python /opt/rea-python/bin/python \
         "pyelftools==$PYELFTOOLS_VERSION" "construct==$CONSTRUCT_VERSION" "kaitaistruct==$KAITAI_VERSION" \
-        "capstone==$CAPSTONE_VERSION" "scapy==$SCAPY_VERSION" "bleak==$BLEAK_VERSION" \
+        "capstone==$CAPSTONE_VERSION" "scapy==$SCAPY_VERSION" "bleak==$BLEAK_VERSION" "unicorn==$UNICORN_VERSION" \
+    && rm /opt/rea-python/lib/python*/site-packages/unicorn/lib/libunicorn.a \
+    && strip --strip-unneeded /opt/rea-python/lib/python*/site-packages/unicorn/lib/libunicorn.so.* \
     && printf '%s\n' '#!/bin/sh' 'exec /opt/rea-python/bin/python "$@"' > /usr/local/bin/rea-python \
     && chmod +x /usr/local/bin/rea-python
 COPY --link --from=rea-cli /opt/rea /opt/rea

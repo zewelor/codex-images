@@ -62,7 +62,7 @@ jobs:
             | [
               {"name":"lean","description":"Use for documentation, reviews and Python \(tag_version("PYTHON_TAG")) tests with prebuilt dependencies. Includes uv, pip and just."},
               {"name":"full","description":"Use for Node.js \(tag_version("NODE_TAG")) with npm/npx, Go \(tag_version("GO_TAG")), C/C++, Make, pkg-config, native extensions, Cairo, Fontconfig or Zsh. Includes lean plus mise, Docker CLI, Compose and Buildx. Containers require a separate daemon."},
-              {"name":"rea","description":"Use for offline firmware, binary or Android analysis with REA, Ghidra, the JADX provider, JDK \(arg("JDK_VERSION")), Binwalk or rea-python. Includes full. No standalone jadx CLI or device access."}
+              {"name":"rea","description":"Use for offline firmware, binary or Android analysis with REA, Ghidra, the JADX provider, JDK \(arg("JDK_VERSION")), Binwalk or rea-python with Unicorn. Includes full plus ARM Linux GCC and qemu-arm. No standalone jadx CLI or device access."}
             ]
             | select(length > 0 and length == (unique_by(.name) | length))
             | select(all(.[];

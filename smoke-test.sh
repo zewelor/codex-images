@@ -95,10 +95,14 @@ if [[ "${VARIANT:-lean}" == rea ]]; then
     ssh_command 'set -eu
         rea --version
         binwalk --help >/dev/null
-        rea-python -c "import bleak, capstone, construct, elftools, kaitaistruct, scapy"
+        rea-python -c "import bleak, capstone, construct, elftools, kaitaistruct, scapy, unicorn; unicorn.Uc(unicorn.UC_ARCH_ARM, unicorn.UC_MODE_ARM)"
         for tool in 7z esptool hexdump hexedit hexyl vbindiff; do command -v "$tool"; done
         arm-none-eabi-objdump --version
         cd /tmp
+        echo "#include <stdio.h>
+        int main(void) { puts(\"arm-ok\"); }" | arm-linux-gnueabihf-gcc -x c -o arm-probe -
+        arm_output=$(qemu-arm -L /usr/arm-linux-gnueabihf ./arm-probe)
+        test "$arm_output" = arm-ok
         printf "%s\n" ".globl _start" ".type _start,@function" "_start:" "addi a0,a0,7" "ret" |
             riscv64-linux-gnu-as -march=rv32imc -mabi=ilp32 -o probe.o
         riscv64-linux-gnu-ld -m elf32lriscv -Ttext=0x42000020 probe.o -o probe.elf

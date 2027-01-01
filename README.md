@@ -9,7 +9,7 @@ on port `2222`.
 | --- | --- | --- |
 | `latest` | Python slim on Debian | Documentation, reviews and Python tests with prebuilt dependencies |
 | `latest-full` | Same Debian base and tools as `latest` | Node.js with npm/npx, C/C++ builds, Make, pkg-config, Cairo, Fontconfig, Go, Zsh, mise, Docker CLI, Compose and Buildx |
-| `latest-rea` | `latest-full` | REA with Ghidra, JADX provider and JDK, Binwalk, esptool, hex viewers, ARM and RISC-V binutils |
+| `latest-rea` | `latest-full` | REA with Ghidra, JADX provider and JDK, Binwalk, esptool, hex viewers, ARM and RISC-V binutils, Unicorn, ARM Linux GCC and qemu-arm |
 
 [images.json](https://raw.githubusercontent.com/zewelor/codex-images/catalog/images.json)
 on the `catalog` branch lists each variant, its purpose and its multi-platform
@@ -109,9 +109,13 @@ docker run --rm --network none --cap-drop ALL \
 
 The image includes `7z`, `xxd`, `hexdump`, `hexyl`, `hexedit` and `vbindiff`.
 Use `rea-python` for pyelftools, Construct, Kaitai Struct runtime, Capstone,
-Scapy and Bleak. This leaves the default Python environment available for
+Unicorn, Scapy and Bleak. This leaves the default Python environment available for
 projects. Installing Bleak does not grant access to a Bluetooth adapter.
 TShark is omitted. Analyze saved captures separately if needed.
+
+For 32-bit ARM Linux programs, compile with `arm-linux-gnueabihf-gcc` and run
+with `qemu-arm -L /usr/arm-linux-gnueabihf ./a.out`. The image includes the
+hard-float C headers and libraries and only the ARM user-mode emulator.
 
 The build reads the verified Ghidra version from the installed `rea-agents`
 package (`dist/ghidra/GhidraReleasePolicy.js`) and installs Ghidra under

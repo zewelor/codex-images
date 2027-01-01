@@ -16,6 +16,7 @@ class Selection(unittest.TestCase):
         for marker, expected in [
             ("FROM download AS ghidra", {"rea"}),
             ("FROM download AS jadx", {"rea"}),
+            ("FROM debian:13-slim AS qemu-arm", {"rea"}),
             ("FROM full-packages AS full", {"full"}),
             ("FROM lean AS full-packages", {"full", "rea"}),
             ("FROM download AS engineering", ALL),
