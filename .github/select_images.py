@@ -19,6 +19,7 @@ REA = {
     "ghidra-amd64",
     "decompiler",
     "jadx",
+    "qemu-arm",
     "rea",
 }
 

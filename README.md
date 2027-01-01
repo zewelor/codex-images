@@ -9,7 +9,7 @@ on port `2222`.
 | --- | --- | --- |
 | `latest` | Python slim on Debian | Documentation, reviews and Python tests with prebuilt dependencies |
 | `latest-full` | Same Debian base and tools as `latest` | Node.js with npm/npx, C/C++ builds, Make, pkg-config, Cairo, Fontconfig, Go, Zsh, mise, Docker CLI, Compose and Buildx |
-| `latest-rea` | `latest-full` | REA with Ghidra, JADX provider and JDK, Binwalk, esptool, hex viewers, ARM and RISC-V binutils |
+| `latest-rea` | `latest-full` | REA with Ghidra, JADX provider and JDK, Binwalk, esptool, hex viewers, ARM and RISC-V binutils, Unicorn, ARM Linux GCC and qemu-arm |
 
 [images.json](https://raw.githubusercontent.com/zewelor/codex-images/catalog/images.json)
 on the `catalog` branch lists each variant, its purpose and its multi-platform
@@ -109,16 +109,23 @@ docker run --rm --network none --cap-drop ALL \
 
 The image includes `7z`, `xxd`, `hexdump`, `hexyl`, `hexedit` and `vbindiff`.
 Use `rea-python` for pyelftools, Construct, Kaitai Struct runtime, Capstone,
-Scapy and Bleak. This leaves the default Python environment available for
+Unicorn, Scapy and Bleak. This leaves the default Python environment available for
 projects. Installing Bleak does not grant access to a Bluetooth adapter.
 TShark is omitted. Analyze saved captures separately if needed.
+
+For 32-bit ARM Linux programs, compile with `arm-linux-gnueabihf-gcc` and run
+with `qemu-arm ./a.out` (`QEMU_LD_PREFIX` defaults to `/usr/arm-linux-gnueabihf`;
+pass `-L` to use another sysroot). The image includes the hard-float C headers
+and libraries and only the ARM user-mode emulator, and omits cross-GCC LTO and
+sanitizer runtimes (`-flto`, `-fsanitize=address`/`undefined`).
 
 The build reads the verified Ghidra version from the installed `rea-agents`
 package (`dist/ghidra/GhidraReleasePolicy.js`) and installs Ghidra under
 `/opt/ghidra`. To keep the analysis image smaller for offline headless use,
 the build omits Ghidra documentation, uninstalled extensions, live-debugger,
-server and BSim modules, source archives, non-Linux host binaries, and the
-MSVC `FunctionID` `.fidbf` signature databases. It also prunes optional
+server, BSim and PyGhidra modules, source archives, non-Linux host binaries,
+Windows typeinfo/symbol tables, and the MSVC `FunctionID` `.fidbf` signature
+databases. It also prunes optional
 `frida` sources, source maps, Windows `.pdb` symbols and non-target platform
 native packages from `/opt/rea`. The `rea` variant installs headless OpenJDK
 directly and omits `jmods` (`java`, `javac` and `jar` remain available; `jlink`
@@ -136,8 +143,8 @@ with REA. The build downloads the license at that revision and checks its
 SHA-256 separately so a license change requires review.
 
 REA locates `analyzeHeadless` under `GHIDRA_INSTALL_DIR` and uses its default
-startup timeout. The image supplies `GHIDRA_INSTALL_DIR` and `REA_JADX_MCP_JAR`
-through `/etc/profile.d/rea.sh`. Herdr Core
+startup timeout. The image supplies `GHIDRA_INSTALL_DIR`, `QEMU_LD_PREFIX` and
+`REA_JADX_MCP_JAR` through `/etc/profile.d/rea.sh`. Herdr Core
 reads the login profile on implicit startup, so new terminals get the image
 defaults even when OpenShell clears the environment. The profile preserves
 nonempty overrides. Direct `openshell sandbox exec --no-login-shell` commands

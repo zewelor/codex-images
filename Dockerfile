@@ -119,7 +119,7 @@ RUN --mount=type=secret,id=github_token set -eu; \
     unzip -q /tmp/ghidra.zip -d /opt; \
     mv "/opt/ghidra_${GHIDRA_VERSION}_PUBLIC" /opt/ghidra; \
     rm /tmp/ghidra.zip /tmp/ghidra.sha256 /tmp/release.json; \
-    # Prune docs, uninstalled extensions, live-debugger/server/BSim modules, MSVC FunctionID DBs, source archives and non-Linux binaries.
+    # Prune docs, uninstalled extensions, live-debugger/server/BSim/PyGhidra modules, Windows data/FunctionID DBs, source archives and non-Linux binaries.
     rm -rf \
         /opt/ghidra/docs \
         /opt/ghidra/Extensions \
@@ -128,7 +128,12 @@ RUN --mount=type=secret,id=github_token set -eu; \
         /opt/ghidra/Ghidra/Features/BSim \
         /opt/ghidra/Ghidra/Features/BSimFeatureVisualizer \
         /opt/ghidra/Ghidra/Features/GhidraServer \
+        /opt/ghidra/Ghidra/Features/PyGhidra \
         /opt/ghidra/Ghidra/Features/VersionTrackingBSim \
+        /opt/ghidra/Ghidra/Features/Base/data/symbols/win16 \
+        /opt/ghidra/Ghidra/Features/Base/data/symbols/win32 \
+        /opt/ghidra/Ghidra/Features/Base/data/symbols/win64 \
+        /opt/ghidra/Ghidra/Features/Base/data/typeinfo/win32 \
         /opt/ghidra/Ghidra/Features/FunctionID/data/vs*.fidbf; \
     find /opt/ghidra -type f -name '*-src.zip' -delete; \
     find /opt/ghidra -type d \( -name 'win_*' -o -name 'mac_*' \) -prune -exec rm -rf {} +
@@ -200,6 +205,7 @@ FROM lean AS full-packages
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         build-essential fontconfig libatomic1 libcairo2 libffi-dev libssl-dev libstdc++6 pkg-config procps zlib1g-dev zsh \
+    && rm -f /usr/bin/lto-dump* /usr/bin/*-linux-gnu-lto-dump* \
     && rm -rf /var/lib/apt/lists/* \
     && rm -f /var/log/apt/history.log /var/log/apt/term.log /var/log/dpkg.log /var/log/alternatives.log /var/cache/ldconfig/aux-cache
 
@@ -241,20 +247,36 @@ RUN set -eu; \
     echo '612097054771e7268f449b9d479bd47e7ef0901961d1515804e03f1d84e1920d  LICENSE.jadx-headless-mcp' > license.sha256; \
     sha256sum --strict -c jar.sha256 license.sha256
 
+# Debian ships static emulators together. Keep only the ARM Linux emulator,
+# and drop the rest here so BuildKit max-mode caches do not retain unused emulators.
+FROM debian:13-slim AS qemu-arm
+# hadolint ignore=DL3008
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends qemu-user \
+    && find /usr/bin -maxdepth 1 -name 'qemu-*' ! -name 'qemu-arm' -delete \
+    && rm -rf /var/lib/apt/lists/*
+
 # Install REA packages before adding tools so version bumps reuse the APT layer.
 FROM full-packages AS rea
 ARG JDK_VERSION=25
+# Omit cross-GCC LTO and sanitizer runtimes; normal ARM C builds do not use them.
 # hadolint ignore=DL3008
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         7zip binutils-arm-none-eabi binutils-riscv64-linux-gnu binwalk bsdextrautils \
-        esptool file hexedit hexyl "openjdk-${JDK_VERSION}-jdk-headless" vbindiff xxd \
+        esptool file gcc-arm-linux-gnueabihf hexedit hexyl libc6-dev-armhf-cross \
+        "openjdk-${JDK_VERSION}-jdk-headless" vbindiff xxd \
     && rm -rf /usr/lib/jvm/java-"${JDK_VERSION}"-openjdk-*/jmods /var/lib/apt/lists/* \
-    && rm -f /var/log/apt/history.log /var/log/apt/term.log /var/log/dpkg.log /var/log/alternatives.log /var/cache/ldconfig/aux-cache
-COPY --link --from=ghidra-runtime /opt/ghidra /opt/ghidra
-COPY --link --from=decompiler /out/ /opt/ghidra/Ghidra/Features/Decompiler/os/
-COPY --link --from=jadx /opt/rea/jadx-headless-mcp.jar /opt/rea/LICENSE.jadx-headless-mcp /opt/rea/
-# Keep analysis libraries separate from project and system Python packages.
+    && rm -f \
+        /usr/bin/arm-linux-gnueabihf-lto-dump* \
+        /usr/libexec/gcc-cross/arm-linux-gnueabihf/*/lto1 \
+        /usr/arm-linux-gnueabihf/lib/libasan.so* \
+        /usr/arm-linux-gnueabihf/lib/libubsan.so* \
+        /usr/lib/gcc-cross/arm-linux-gnueabihf/*/libasan* \
+        /usr/lib/gcc-cross/arm-linux-gnueabihf/*/libubsan* \
+        /var/log/apt/history.log /var/log/apt/term.log /var/log/dpkg.log /var/log/alternatives.log /var/cache/ldconfig/aux-cache
+# Keep analysis libraries separate from project and system Python packages,
+# and install them before linked tool copies so Ghidra/JADX/QEMU updates reuse this layer.
 # renovate: datasource=pypi depName=pyelftools
 ARG PYELFTOOLS_VERSION=0.33
 # renovate: datasource=pypi depName=construct
@@ -267,21 +289,31 @@ ARG CAPSTONE_VERSION=5.0.9
 ARG SCAPY_VERSION=2.8.0
 # renovate: datasource=pypi depName=bleak
 ARG BLEAK_VERSION=3.1.0
+# renovate: datasource=pypi depName=unicorn
+ARG UNICORN_VERSION=2.1.4
+# Python loads the shared library and needs no static archive.
 RUN uv venv --no-cache --python /usr/local/bin/python /opt/rea-python \
     && uv pip install --no-cache --python /opt/rea-python/bin/python \
         "pyelftools==$PYELFTOOLS_VERSION" "construct==$CONSTRUCT_VERSION" "kaitaistruct==$KAITAI_VERSION" \
-        "capstone==$CAPSTONE_VERSION" "scapy==$SCAPY_VERSION" "bleak==$BLEAK_VERSION" \
+        "capstone==$CAPSTONE_VERSION" "scapy==$SCAPY_VERSION" "bleak==$BLEAK_VERSION" "unicorn==$UNICORN_VERSION" \
+    && rm /opt/rea-python/lib/python*/site-packages/unicorn/lib/libunicorn.a \
+    && strip --strip-unneeded /opt/rea-python/lib/python*/site-packages/unicorn/lib/libunicorn.so.* \
     && printf '%s\n' '#!/bin/sh' 'exec /opt/rea-python/bin/python "$@"' > /usr/local/bin/rea-python \
     && chmod +x /usr/local/bin/rea-python
+COPY --link --from=qemu-arm /usr/bin/qemu-arm /usr/local/bin/qemu-arm
+COPY --link --from=ghidra-runtime /opt/ghidra /opt/ghidra
+COPY --link --from=decompiler /out/ /opt/ghidra/Ghidra/Features/Decompiler/os/
+COPY --link --from=jadx /opt/rea/jadx-headless-mcp.jar /opt/rea/LICENSE.jadx-headless-mcp /opt/rea/
 COPY --link --from=rea-cli /opt/rea /opt/rea
 
 ENV GHIDRA_INSTALL_DIR=/opt/ghidra \
+    QEMU_LD_PREFIX=/usr/arm-linux-gnueabihf \
     REA_JADX_MCP_JAR=/opt/rea/jadx-headless-mcp.jar
 # Herdr's implicit startup reads a login profile after OpenShell clears image ENV.
 # Leave the parameter expansions for login time. Only embed these fixed paths.
 # hadolint ignore=SC2016
 RUN set -eu; \
-    for name in GHIDRA_INSTALL_DIR REA_JADX_MCP_JAR; do \
+    for name in GHIDRA_INSTALL_DIR QEMU_LD_PREFIX REA_JADX_MCP_JAR; do \
         value="$(printenv "$name")"; \
         printf 'export %s="${%s:-%s}"\n' "$name" "$name" "$value"; \
     done > /etc/profile.d/rea.sh
